@@ -1,0 +1,11 @@
+level,space_category,brief_target_sqm,scheme_rev_a_sqm,notes
+Basement 1,Car Parking & Ramps,1680,1740,"62 bays; waste truck 4.5m headroom requested in brief; EV distribution board room not yet sized"
+Basement 1,Plant & Storage Cages,210,185,"54 resident cages required; fire pump tank location clashes with ramp column grid"
+Ground,Retail Tenancy + Active Lobby,420,395,"Fire booster cabinet location not yet allocated on street frontage"
+Ground,Residential Waste & Bulky Room,65,52,"Council requires separate commercial and residential bin rooms"
+Ground,End-of-Trip & Bike Store,75,78,"Meets 60 bike rack count; accessible shower included"
+Levels 1-5,1-Bed Apartments (18 units),954,936,"Brief minimum 52 sqm internal per 1-bed; 4 units currently at 49.5 sqm"
+Levels 1-5,2-Bed Apartments (28 units),2184,2128,"Brief minimum 78 sqm internal per 2-bed; east wing units at 74 sqm"
+Levels 1-5,3-Bed Apartments (8 units),880,896,"Brief minimum 108 sqm internal; all 8 units exceed target"
+Levels 1-5,Corridors & Lift Cores,540,665,"Single-loaded east wing pushing circulation ratio above 14% brief cap"
+Roof,Communal Open Space & Plant,310,290,"Rooftop solar PV array zone overlaps shaded pergola area"

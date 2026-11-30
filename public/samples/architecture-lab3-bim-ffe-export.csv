@@ -1,0 +1,13 @@
+code,item_name,location_zone,supplier_ref,fire_group_rating,slip_rating,lead_time_weeks,bim_type_mark,status
+WL-01,Timber Veneer Acoustic Wall Panel,Main Lobby Fire Egress Path,SUPPLIER-A,TBD,NA,16,WAL-TIM-01,For Tender
+FT-04,Porcelain Floor Tile 600x600 Matt,External Balcony & Wet Entry,SUPPLIER-B,NA,P2,10,FLR-TIL-04,For Tender
+FT-05,Textured Porcelain Tile 300x600,Apartment Shower Floors,SUPPLIER-B,NA,P4,6,FLR-TIL-05,For Tender
+CL-02,PET Acoustic Ceiling Baffle,Level 1 Co-Working Lounge,SUPPLIER-C,Group 1,NA,8,,For Tender
+JN-09,Reconstituted Stone Benchtop 20mm,Apartment Kitchens (54 units),SUPPLIER-D,NA,NA,14,JOI-STN-09,For Tender
+SN-01,Wall-Hung Ceramic Toilet Suite,All Apartments,SUPPLIER-E,NA,NA,6,SAN-WC-01,For Tender
+SN-02,Concealed Cistern & Flush Plate,All Apartments,SUPPLIER-E,NA,NA,18,SAN-CIS-02,For Tender
+LT-08,Linear LED Cove Profile 3000K,Lift Lobbies L1-L5,SUPPLIER-F,NA,NA,10,LGT-LIN-08,For Tender
+CP-01,Solution-Dyed Nylon Carpet Tile,Residential Corridors L1-L5,SUPPLIER-A,CRF 5.2 kW/m2,NA,8,FLR-CPT-01,For Tender
+GL-03,Laminated Safety Glass Balustrade,External Balconies,SUPPLIER-C,NA,NA,15,,For Tender
+DR-12,Lever Entry Handle Matte Black,Apartment Entry Doors,SUPPLIER-E,NA,NA,6,HDW-LEV-12,For Tender
+WL-04,Vinyl Wallcovering Feature,Fire-Isolated Stair Lobby,SUPPLIER-A,Unknown,NA,9,WAL-VIN-04,For Tender

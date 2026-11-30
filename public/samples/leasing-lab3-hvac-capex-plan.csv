@@ -1,0 +1,9 @@
+asset_code,system,age_yrs,condition_grade,anomaly_or_fault_note,est_replace_year,budget_aud_ex_gst,nabers_or_tenant_impact
+CH-01,Water-Cooled Chiller #1 (450 kW),18,D - Poor,"Night-time baseload jumped +38% in Q3; chilled water 2-way valve actuator stuck 40% open 24/7; R-134a refrigerant phase-down",Year 2,420000,"High — threatens 5.0-Star NABERS Energy & peak summer cooling resilience"
+CH-02,Water-Cooled Chiller #2 (450 kW),12,B - Good,"Operating within efficiency curve; tube brush service due next winter",Year 8,440000,"Low — steady duty standby"
+AHU-04,Level 4 Air Handling Unit,14,C - Fair,"BMS override running 05:00-22:00 daily despite tenant hours 07:30-18:30; CO2 economy damper actuator disconnected",Year 5,115000,"High — immediate zero-capex BMS tuning win"
+AHU-07,Level 7 Air Handling Unit,14,C - Fair,"Simultaneous heating & cooling detected on south perimeter VAV boxes",Year 5,115000,"High — immediate BMS re-commissioning win"
+LF-01-03,Passenger Lift Controllers (x3),21,D - Poor,"OEM circuit boards discontinued; 4 tenant entrapments in 12 months; 26-week controller manufacturing lead time",Year 1,540000,"Critical — urgent WHS & tenant retention risk"
+FAC-02,Curtain Wall Silicone & Seals,19,C - Fair,"Minor water ingress Level 9 south mullion during east-coast lows; rope-access reseal due",Year 3,185000,"Moderate — prevents interior tenant make-good damage"
+FIP-01,Main Fire Indicator Panel,16,C - Fair,"Approaching end of spare-part support; coordinate upgrade with Year 4 tenancy churn",Year 4,145000,"High — statutory essential safety measure"
+SWB-01,Main Electrical Switchboard,24,C - Fair,"Thermographic scan clean; air circuit breaker overhaul recommended Year 6",Year 6,210000,"Moderate — statutory compliance"

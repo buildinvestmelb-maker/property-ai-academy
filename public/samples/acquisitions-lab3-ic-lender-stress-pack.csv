@@ -1,0 +1,7 @@
+scenario,dev_margin_pct,equity_irr_pct,peak_debt_aud,lvr_pct_grv,ltc_pct_tdc,presale_debt_cover_pct,covenant_status
+Base Case,19.4,24.8,24800000,63.5,76.0,108,Pass
+Build Cost +8%,14.1,17.2,26450000,67.7,78.4,101,BREACH - LVR > 65% & LTC > 78%
+Sales Revenue -5%,13.8,16.5,25100000,67.6,76.9,96,BREACH - LVR > 65% & Presales < 100%
+Interest Rate +150bps,17.9,22.1,25350000,64.9,76.8,105,Pass - Thin Headroom (0.1% LVR buffer)
+Settlement Delay +3 Months,17.6,19.8,25500000,65.3,77.1,105,BREACH - LVR > 65% Cap
+Combined Downside (+5% Cost / -3% Sales),12.4,14.3,26100000,68.9,78.9,98,BREACH - LVR, LTC & Presale Cover

@@ -1,0 +1,4 @@
+option_id,structure_name,lease_term_yrs,downtime_months,landlord_capex_aud,excel_ner_per_sqm,excel_5yr_npv_aud,scope_and_risk_notes
+OPT-A,Warm Shell + Cash Contribution,5,5.0,245000,488,1185000,"Tenant designs & manages own fit-out; landlord pays capped $245k upon OC; tenant absorbs construction cost overrun risk; 5 months rent downtime"
+OPT-B,Landlord Turnkey Bespoke Fit-Out,5,4.0,395000,462,1104000,"Landlord delivers custom lab/medical partitions & extra plumbing; NO contractor fixed-price cap agreed yet; bespoke layout difficult & costly to re-lease in Year 5"
+OPT-C,Pre-Built Spec Suite (Modest Tweaks),5,1.5,285000,518,1298000,"3.5 months faster rent commencement; flexible front-of-house + boardroom reusable for next tenant; binding fixed-price D&C builder quote already received"

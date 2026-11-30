@@ -1,0 +1,11 @@
+item_code,description,contract_or_var_value,claimed_pct,site_observed_pct,approval_status,claim_notes
+TR-01,Preliminaries (Monthly Time-Related),1180000,58,58,Contract Trade,"Month 7 of 12 aligned with approved programme"
+TR-03,Basement Shoring & Bulk Excavation,910000,100,100,Contract Trade,"Complete and verified previous claim"
+TR-04,Concrete Structure L1-L4,1850000,95,82,Contract Trade,"Claiming L4 pour + post-tension stressing; L4 slab still un-stressed and propped on QS site walk"
+TR-07,Hydraulic & Fire Services Rough-In,640000,55,55,Contract Trade,"Verified L1-L3 rough-in & pressure test logs"
+TR-09,Windows & Glazing Supply,620000,60,15,Contract Trade,"45% claimed as off-site materials in overseas factory; NO Unfixed Goods Deed, PPSR, or insurance transfer provided"
+TR-11,Internal Partitions & Plasterboard,780000,30,22,Contract Trade,"Claiming L3 ceiling framing ahead of Level 3 fire-collar hold-point clearance"
+VAR-11,Additional Rock Excavation BH3,48500,100,100,Superintendent Approved,"Signed Superintendent Instruction SI-14 & verified rock dockets attached"
+VAR-12,Revised Lobby Tile Layout,26400,100,50,Unapproved,"No signed variation instruction; includes 18% extra site preliminaries already paid in TR-01 monthly prelims; only 50% laid"
+VAR-13,Wet Weather Crane Standing (4 Mar),19200,100,100,Unapproved,"Contract Cl 34.9 grants Extension of Time ONLY for inclement weather — delay costs expressly excluded"
+VAR-14,Additional Acoustic Wall Insulation W-301,14800,100,100,Superintendent Approved,"Signed SI-18 verified complete prior to sheeting"

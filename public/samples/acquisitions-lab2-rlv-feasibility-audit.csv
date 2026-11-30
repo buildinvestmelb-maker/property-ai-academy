@@ -1,0 +1,13 @@
+line_id,category,amount_aud,formula_or_basis_note
+L01,Gross Realisation (Incl GST),39600000,"36 townhouses @ $1,100,000 incl GST"
+L02,Less GST Payable (Margin Scheme),-3600000,"Calculated as 1/11th of FULL Gross Realisation ($39.6M) even though land ($9.2M) was acquired under Margin Scheme"
+L03,Land Purchase Price,9200000,"Contract price under Margin Scheme (no GST input credit)"
+L04,Stamp Duty & Acquisition Legal,585000,"Included here AND ALSO bundled inside L09 Contingency & Statutory Fees ($1,420,000)"
+L05,Consultants & DA Fees,1380000,"7.0% of construction cost"
+L06,Council Infrastructure Contributions,648000,"36 lots x $18,000/lot"
+L07,Demolition & Site Remediation,0,"Left blank — existing warehouse asbestos/soil test not allowed"
+L08,Construction Cost (Ex GST),19800000,"QS Concept Plan Rev B ($3,300/sqm GFA)"
+L09,Contingency & Statutory Fees,1420000,"Contains 5% build contingency ($990k) PLUS duplicate $430k stamp duty carry-over"
+L10,Interest & Debt Line Fees,1940000,"Hardcoded fixed plug figure — NOT linked to Land Price or duration during RLV Goal Seek"
+L11,Selling & Marketing Costs,0,"Omitted — agent commission (2.2%) and display marketing not modelled"
+L12,Headline Development Margin %,22.4%,"Formula note: Net Profit divided by Construction Cost ONLY ($19.8M), NOT Total Development Cost (TDC)"

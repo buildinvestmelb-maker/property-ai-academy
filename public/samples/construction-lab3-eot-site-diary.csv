@@ -1,0 +1,15 @@
+date,diary_ref,weather_mm,critical_path_activity,event_record,cause_party,formal_notice_ref
+2026-03-01,SD-060,0,"L4 Transfer Slab Reinforcement","Normal site production; steel fixing Zone A & B progressing on programme",Normal Production,None
+2026-03-02,SD-061,0,"L4 Transfer Slab Reinforcement","RFI-042 lodged 09:15 re missing rebar congestion detail at Grid C4 transfer column; steel fixing paused in Zone A",Principal/Consultant,RFI-042
+2026-03-03,SD-062,0,"L4 Transfer Slab Reinforcement","Awaiting RFI-042 response; NOTE: Reinforcing steel cage batch #3 from builder supplier ALSO 2 days late arriving on site",Concurrent (Consultant + Builder),None
+2026-03-04,SD-063,46,"L4 Transfer Slab Reinforcement","46mm heavy rain (BoM Station #066062); wind gusts 58km/h — tower crane stood down full day; site closed 10:30am",Inclement Weather,WD-09
+2026-03-05,SD-064,12,"L4 Transfer Slab Reinforcement","12mm morning rain cleared 09:00; steel batch #3 delivered 10:30am; Zone B fixing resumed; Zone A still awaiting RFI-042",Principal/Consultant,EOT-04-Notice
+2026-03-06,SD-065,0,"L4 Transfer Slab Reinforcement","Structural Engineer issued RFI-042 Rev 1 sketch at 16:10 (Friday afternoon); formal instruction SI-19 received",Principal/Consultant,SI-19
+2026-03-07,SD-066,0,"Weekend (Non-Working Day)","Site closed — standard calendar weekend",Non-Working Day,None
+2026-03-08,SD-067,0,"Weekend (Non-Working Day)","Site closed — standard calendar weekend",Non-Working Day,None
+2026-03-09,SD-068,0,"L4 Transfer Slab Reinforcement","Full steel crew resumed Zone A per SI-19; additional 2 steel fixers mobilised for mitigation",Mitigation / Recovery,None
+2026-03-10,SD-069,0,"L4 Transfer Slab Services","Electrical & hydraulic slab conduits installed; PT duct profile checked",Normal Production,None
+2026-03-11,SD-070,0,"L4 Transfer Slab Inspection","Structural engineer pre-pour inspection completed 15:00; minor ligature additions fixed same day",Normal Production,ITP-402
+2026-03-12,SD-071,0,"L4 Transfer Slab Concrete Pour","165m3 concrete pour completed 07:15-12:40; 6 NATA test cylinders cast",Normal Production,Pour-Log-14
+2026-03-13,SD-072,0,"L4 Curing & Formwork Prep","Slab wet curing commenced; column starter bars surveyed",Normal Production,None
+2026-03-14,SD-073,0,"Contract Admin Notice","Formal EOT-04 particulars due within 14 calendar days of delay commencement under AS4902 Cl 34.3",Contract Admin Check,EOT-04

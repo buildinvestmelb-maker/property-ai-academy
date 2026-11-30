@@ -1,0 +1,11 @@
+rfi_item,council_team,issue_summary,required_deliverable,statutory_due_date,lead_consultant,status
+RFI-01,Urban Design,"West facade blank wall exceeds 12m adjacent to Heritage Item I-142","Amended western elevation drawings + brick materiality schedule",2026-04-24,Architect & Heritage,Open
+RFI-02,Traffic,"12.5m waste truck swept path clips kerb and fails AS2890.1 Cl 3.2.4 sightline","Revised basement entry geometry & CAD swept-path diagrams",2026-04-24,Traffic Engineer,Open
+RFI-03,Arborist,"Proposed stormwater trench encroaches 18% into Street Tree T4 TPZ","Non-destructive root investigation & realigned civil pipe route",2026-04-24,Arborist & Civil,Open
+RFI-04,Stormwater,"OSD discharge into surcharging council pit lacks 1% AEP HGL verification","Revised civil stormwater drainage model & OSD sizing sheet",2026-04-24,Civil Engineer,Open
+RFI-05,Statutory Planning,"Height exceeds 22.0m base to 24.6m without submitted CHP affordable housing agreement","Executed Community Housing Provider letter of intent OR reduced 22.0m scheme + Clause 4.6 if applicable",2026-04-24,Town Planner & Client,Open
+RFI-06,Solar & Amenity,"Hourly 21 June shadow diagrams omit 2:00pm and 3:00pm elevation views on rear R2 windows","Complete hourly 9am-3pm mid-winter shadow diagrams (plan + vertical elevation)",2026-04-24,Architect,Open
+RFI-07,Acoustic,"Rooftop mechanical condenser and retail kitchen exhaust lack night-time sleep criteria modelling","Updated Acoustic Impact Assessment verifying council night-time dB(A) limits",2026-04-24,Acoustic Engineer,Open
+RFI-08,Waste Management,"Bin storage room capacity appears undersized for 64 dwellings + 450sqm retail","Updated Operational Waste Management Plan aligned with revised swept path",2026-04-24,Waste Consultant & Architect,Open
+RFI-09,Heritage,"Geotechnical vibration impact on adjoining 1912 masonry footings not addressed","Dilapidation survey scope & vibration monitoring commitment memo",2026-04-24,Geotech & Heritage,Open
+RFI-10,Landscaping,"Consolidated deep soil zone measures 5.8% vs 7.0% DCP target due to basement protrusion","Trim rear basement wall to achieve >=7.0% consolidated deep soil + revised landscape plan",2026-04-24,Architect & Landscape,Open

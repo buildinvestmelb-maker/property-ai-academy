@@ -1,0 +1,13 @@
+week_day,work_zone,trade,activity,hrcw_flag,swms_note,plant_demand
+W1-Mon,L5 Deck & Perimeter,SUB-FORMWORK,Strip L4 perimeter screens & crane fly formwork tables,Yes - Fall >2m & Crane,"Generic 2023 SWMS attached; site emergency rescue plan blank; wrong suburb listed",Tower Crane 6 hrs
+W1-Mon,L2-L3 East Facade (Directly Below L5),SUB-GLAZING,Install balcony glass panels from mast climber,Yes - Fall >2m,"SWMS current; exclusion zone below NOT coordinated with L5 overhead crane lift",Hoist + Mast Climber
+W1-Tue,L3 Corridor Risers,SUB-PASSIVEFIRE,Install certified AS1530.4 fire collars on penetrations,No - Standard QA,"SWMS current; clearances confirmed with plasterer hold-point",None
+W1-Wed,Ground Loading Bay,SUB-CONCRETE,L5 Concrete Pour 165m3 (22 agi trucks 07:00-12:30),Yes - Mobile Plant,"Traffic Control Plan expired last Friday; concrete pump setup blocks street fire hydrant",Concrete Pump + Crane 4 hrs
+W1-Wed,Ground Loading Bay,SUB-LIFTS,Deliver 4x lift motor crates by semi-trailer,Yes - Powered Mobile Plant,"Booked 08:00-11:00 directly overlapping concrete pour trucks in same bay",Tower Crane 3 hrs
+W1-Thu,L4 Bathrooms,SUB-WATERPROOF,Repair Apt 302 tear & flood test L4 wet areas,No - Chemical/QA,"Current SDS & SWMS on file",None
+W1-Fri,Basement 1 Switchroom,SUB-ELECTRICAL,Energise temporary builder main switchboard upgrade,Yes - Energised Electrical,"Lock-Out Tag-Out (LOTO) procedure current; licensed electrician verified",None
+W2-Mon,L5 Post-Tension Deck,SUB-PTSTRESS,Stress L5 slab post-tensioning tendons (7-day strength),Yes - Structural Tensioning,"Exclusion zone signed; awaiting NATA 7-day cylinder break certificate before stressing",None
+W2-Tue,L2-L3 Apartments,SUB-PLASTER,Sheet corridor ceilings post passive-fire sign-off,No - Standard,"SWMS current",Material Hoist 3 hrs
+W2-Thu,Roof Level,SUB-HVAC,Crane lift 2x chiller modules onto roof inertia pads,Yes - Critical Crane Lift,"Engineered Lift Study pending RPEQ/rigging sign-off; wind limit 32 km/h",Tower Crane + Franna 5 hrs
+W3-Mon,Ground Retail Frontage,SUB-CIVIL,Excavate 1.6m deep stormwater trench near footpath,Yes - Excavation >1.5m,"Dial Before You Dig (BYDA) current; trench shoring box confirmed",5T Excavator
+W3-Wed,L1-L4 Balconies,SUB-BALUSTRADE,Remediation of Apt 305 spigot bolts per engineer spec,Yes - Fall >2m,"Awaiting signed structural engineer remediation methodology",Hoist 2 hrs

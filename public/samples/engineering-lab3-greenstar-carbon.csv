@@ -1,0 +1,11 @@
+element,material_spec,quantity,unit,epd_status,epd_expiry,credit_ref,evidence_note
+Substructure Concrete,40 MPa 35% SCM Low-Carbon Blend,1450,m3,Product-Specific EPD,2027-08-31,Upfront Carbon Emissions,"Mix design early-age strength trial pending structural engineer sign-off"
+Superstructure Concrete,40 MPa 30% SCM Blend,3200,m3,Product-Specific EPD,2027-08-31,Upfront Carbon Emissions,"Batch plant delivery docket audit procedure agreed"
+Reinforcing Steel,500N Rebar (Electric Arc Furnace),410,tonnes,Expired EPD,2025-11-30,Responsible Products,"Supplier renewing EPD — expired 2025 certificate attached in folder"
+Post-Tensioning Strand,High-Tensile Steel Strand,62,tonnes,Missing EPD,NA,Upfront Carbon Emissions,"Subcontractor submitted generic brochure only — no EPD"
+Facade Glazing,Double Glazed Low-E IGU,2850,m2,Industry Average Only,NA,Upfront Carbon Emissions,"No product-specific EPD provided; U-value & SHGC confirmed"
+Aluminium Framing,Extruded Frame (50% Recycled Content),48,tonnes,Product-Specific EPD,2026-12-31,Responsible Products,"Chain-of-custody recycled content letter pending signature"
+Plasterboard Linings,13mm Fire & Acoustic Plasterboard,16400,m2,Product-Specific EPD,2028-03-31,Responsible Products,"Verified GECA & EPD certificates on file"
+HVAC Chillers,Low-GWP R-513A Chiller (GWP 631),180,kg,Datasheet Confirmed,NA,Responsible Systems,"Verify refrigerant leak detection BMS interlock spec"
+Roof Solar PV,85 kW Commercial Rooftop Array,85,kW,Design Spec Complete,NA,Energy Use,"Grid export approval from DNSP pending"
+Metering & BMS,Sub-metering across Common & Tenancy,24,meters,Commissioning Pending,NA,Metering & Monitoring,"Confirm commissioning plan aligns with Green Star tuning period"
