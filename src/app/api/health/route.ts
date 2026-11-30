@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isDatabaseConfigured } from "@/lib/db";
+import { isAuthSecretConfigured, isDatabaseConfigured } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -8,5 +8,6 @@ export async function GET() {
     ok: true,
     service: "property-ai-academy",
     databaseConfigured: isDatabaseConfigured(),
+    authSecretConfigured: isAuthSecretConfigured(),
   });
 }

@@ -131,6 +131,12 @@ function resolveConnectionString(): string | null {
     process.env.DATABASE_URL,
     process.env.POSTGRES_URL,
     process.env.POSTGRES_PRISMA_URL,
+    process.env.POSTGRES_URL_NON_POOLING,
+    process.env.DATABASE_URL_UNPOOLED,
+    process.env.STORAGE_DATABASE_URL,
+    process.env.STORAGE_POSTGRES_URL,
+    process.env.NEON_DATABASE_URL,
+    process.env.SUPABASE_DB_URL,
   ];
   for (const candidate of candidates) {
     if (candidate && candidate.trim().length > 0) {
@@ -142,6 +148,11 @@ function resolveConnectionString(): string | null {
 
 export function isDatabaseConfigured(): boolean {
   return resolveConnectionString() !== null;
+}
+
+export function isAuthSecretConfigured(): boolean {
+  const secret = process.env.AUTH_SECRET?.trim();
+  return Boolean(secret && secret.length >= 16);
 }
 
 function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized: boolean } {
