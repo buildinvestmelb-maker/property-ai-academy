@@ -2,8 +2,8 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbQuery } from "@/lib/db";
-import { getCapstoneExam } from "@/data/curriculum";
 import { handleApiError, jsonError, parseJsonBody } from "@/lib/api-response";
+import { gradeCapstone } from "@/lib/progress-core";
 import { capstoneSubmitSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -12,19 +12,15 @@ export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return jsonError("Please sign in to submit your Capstone Exam.", 401);
+      return jsonError("Please sign in to submit your Capstone Exam to cloud sync.", 401);
     }
 
     const body = await parseJsonBody(request);
     const parsed = capstoneSubmitSchema.parse(body);
 
-    const exam = getCapstoneExam(parsed.disciplineSlug);
-    const validIds = new Set(exam.statements.map((s) => s.id));
-    const uniqueSelected = Array.from(new Set(parsed.selectedTrapIds)).filter((id) =>
-      validIds.has(id)
-    );
+    const graded = gradeCapstone(parsed.disciplineSlug, parsed.selectedTrapIds);
 
-    if (uniqueSelected.length !== 3) {
+    if (graded.uniqueSelected.length !== 3) {
       return jsonError(
         "Please select exactly 3 distinct statements that contain planted traps.",
         400,
@@ -35,19 +31,6 @@ export async function POST(request: Request) {
         }
       );
     }
-
-    const selectedSet = new Set(uniqueSelected);
-    const trueTrapIds = exam.statements.filter((s) => s.isTrap).map((s) => s.id);
-    const correctCount = trueTrapIds.filter((id) => selectedSet.has(id)).length;
-    const passed = correctCount === 3;
-
-    const statementFeedback = exam.statements.map((s) => ({
-      id: s.id,
-      clauseRef: s.clauseRef,
-      isTrap: s.isTrap,
-      wasSelected: selectedSet.has(s.id),
-      explanation: s.explanation,
-    }));
 
     const existingByReq = await dbQuery<{ correct_count: number; passed: boolean }>(
       `SELECT correct_count, passed
@@ -63,7 +46,7 @@ export async function POST(request: Request) {
         correctCount: existingByReq.rows[0].correct_count,
         passed: existingByReq.rows[0].passed,
         deduplicated: true,
-        feedback: statementFeedback,
+        feedback: graded.feedback,
       });
     }
 
@@ -82,9 +65,9 @@ export async function POST(request: Request) {
         rowId,
         user.id,
         parsed.disciplineSlug,
-        JSON.stringify(uniqueSelected),
-        correctCount,
-        passed,
+        JSON.stringify(graded.uniqueSelected),
+        graded.correctCount,
+        graded.passed,
         parsed.reflectionSummary,
         parsed.clientRequestId,
       ]
@@ -92,10 +75,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       disciplineSlug: parsed.disciplineSlug,
-      correctCount,
-      passed,
+      correctCount: graded.correctCount,
+      passed: graded.passed,
       deduplicated: false,
-      feedback: statementFeedback,
+      feedback: graded.feedback,
     });
   } catch (error) {
     return handleApiError(error);

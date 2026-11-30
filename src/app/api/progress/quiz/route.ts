@@ -2,8 +2,8 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbQuery } from "@/lib/db";
-import { getLessonBySlug } from "@/data/curriculum";
 import { handleApiError, jsonError, parseJsonBody } from "@/lib/api-response";
+import { gradeQuiz } from "@/lib/progress-core";
 import { quizSubmitSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -12,68 +12,45 @@ export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return jsonError("Please sign in to submit scenario checks.", 401);
+      return jsonError("Please sign in to submit scenario checks to cloud sync.", 401);
     }
 
     const body = await parseJsonBody(request);
     const parsed = quizSubmitSchema.parse(body);
 
-    const lesson = getLessonBySlug(parsed.assessmentSlug);
-    if (!lesson || lesson.scenarioQuestions.length === 0) {
+    const graded = gradeQuiz(parsed.assessmentSlug, parsed.answers);
+    if (!graded.found) {
       return jsonError("We could not find a scenario check for this lesson.", 404);
     }
 
-    const missingCount = lesson.scenarioQuestions.filter(
-      (q) => !parsed.answers[q.id]
-    ).length;
-
-    if (missingCount > 0) {
+    if (graded.missingCount > 0) {
       return jsonError(
-        `Please select an answer for every question before submitting (${missingCount} remaining).`,
+        `Please select an answer for every question before submitting (${graded.missingCount} remaining).`,
         400,
         {
           fieldErrors: {
-            answers: `Please answer all ${lesson.scenarioQuestions.length} questions.`,
+            answers: `Please answer all ${graded.totalQuestions} questions.`,
           },
         }
       );
     }
 
-    let score = 0;
-    const feedback = lesson.scenarioQuestions.map((q) => {
-      const selected = parsed.answers[q.id];
-      const isCorrect = selected === q.correctOptionId;
-      if (isCorrect) score += 1;
-      return {
-        id: q.id,
-        selectedOptionId: selected,
-        correctOptionId: q.correctOptionId,
-        isCorrect,
-        explanation: q.explanation,
-      };
-    });
-
-    const totalQuestions = lesson.scenarioQuestions.length;
-    const passThreshold = totalQuestions >= 3 ? 2 : totalQuestions;
-    const passed = score >= passThreshold;
-
-    // Deduplicate rapid double-clicks with same client_request_id
     const existingByReq = await dbQuery<{ id: string; score: number; passed: boolean }>(
       `SELECT id, score, passed
        FROM quiz_submissions
        WHERE user_id = $1 AND assessment_slug = $2 AND client_request_id = $3
        LIMIT 1`,
-      [user.id, lesson.slug, parsed.clientRequestId]
+      [user.id, parsed.assessmentSlug, parsed.clientRequestId]
     );
 
     if (existingByReq.rows.length > 0) {
       return NextResponse.json({
-        assessmentSlug: lesson.slug,
+        assessmentSlug: parsed.assessmentSlug,
         score: existingByReq.rows[0].score,
-        totalQuestions,
+        totalQuestions: graded.totalQuestions,
         passed: existingByReq.rows[0].passed,
         deduplicated: true,
-        feedback,
+        feedback: graded.feedback,
       });
     }
 
@@ -91,22 +68,22 @@ export async function POST(request: Request) {
       [
         subId,
         user.id,
-        lesson.slug,
+        parsed.assessmentSlug,
         JSON.stringify(parsed.answers),
-        score,
-        totalQuestions,
-        passed,
+        graded.score,
+        graded.totalQuestions,
+        graded.passed,
         parsed.clientRequestId,
       ]
     );
 
     return NextResponse.json({
-      assessmentSlug: lesson.slug,
-      score,
-      totalQuestions,
-      passed,
+      assessmentSlug: parsed.assessmentSlug,
+      score: graded.score,
+      totalQuestions: graded.totalQuestions,
+      passed: graded.passed,
       deduplicated: false,
-      feedback,
+      feedback: graded.feedback,
     });
   } catch (error) {
     return handleApiError(error);

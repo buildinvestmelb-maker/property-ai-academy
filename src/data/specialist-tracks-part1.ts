@@ -835,7 +835,7 @@ OUTPUT FORMAT:
       {
         heading: "Preserving engineering units, datums, and spatial variance",
         paragraphs: [
-          "During due diligence, a project manager often has 300 pages of geotechnical, flood, and traffic appendices sitting in a data room. AI can extract structured summary tables across boreholes and flood levels in minutes—provided you enforce strict **datum hygiene** (`m BGL` vs. `m AHD`) and prevent AI from averaging across boreholes (averaging BH2's 4.5 m rock depth with BH3's 2.6 m rock depth hides both soft-clay piling costs AND shallow hard-rock excavation costs!).",
+          "During due diligence, a project manager often has 300 pages of geotechnical, flood, and traffic appendices sitting in a data room. AI can extract structured summary tables across boreholes and flood levels in minutes—provided you enforce strict **datum hygiene** (`m BGL` vs. `m AHD`) and prevent AI from averaging across boreholes (averaging BH2's 4.5 m rock depth with BH3's 2.6 m rock depth hides both soft-clay piling costs AND shallow hard-rock excavation costs).",
         ],
       },
     ],

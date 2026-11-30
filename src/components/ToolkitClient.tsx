@@ -2,46 +2,34 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Award,
   Check,
   CheckCircle2,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
   FileText,
   Loader2,
   Lock,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { DISCIPLINES, getDisciplineInfo } from "@/data/disciplines";
+import { generateClientUuid } from "@/lib/progress-core";
+import { useAcademyState } from "@/components/AcademyStateProvider";
+import { DrawingSheet } from "@/components/DrawingSheet";
 import {
   ConfidentialityRedactionNotice,
   HumanSignOffNotice,
   ServiceRetryBanner,
 } from "@/components/GuardrailBanners";
-import type {
-  BadgeTier,
-  CertificateEligibility,
-  CertificateRecord,
-  DisciplineSlug,
-  PromptComparison,
-  ReliabilityLogRecord,
-} from "@/data/types";
+import type { BadgeTier, DisciplineSlug, PromptComparison } from "@/data/types";
 
-interface ToolkitPromptItem extends PromptComparison {
+export interface ToolkitPromptItem extends PromptComparison {
   lessonTitle: string;
   lessonCode: string;
   part: string;
-}
-
-function makeRequestId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function escapeCsvCell(value: string): string {
@@ -49,30 +37,51 @@ function escapeCsvCell(value: string): string {
   return `"${safe}"`;
 }
 
-export function ToolkitClient({
-  activeDiscipline,
-  prompts,
-  initialLogs,
-  initialCertificates,
-  eligibility,
-}: {
-  activeDiscipline: DisciplineSlug;
-  prompts: ToolkitPromptItem[];
-  initialLogs: ReliabilityLogRecord[];
-  initialCertificates: CertificateRecord[];
-  eligibility: CertificateEligibility;
-}) {
-  const router = useRouter();
-  const activeDisciplineInfo = getDisciplineInfo(activeDiscipline);
+export function ToolkitClient({ prompts }: { prompts: ToolkitPromptItem[] }) {
+  const {
+    mode,
+    summary,
+    logs,
+    saveReliabilityLog,
+    deleteReliabilityLog,
+    issueCertificate,
+    updateLearnerName,
+    openAuthModal,
+  } = useAcademyState();
 
-  // Prompt Library Filter & Copy
-  const [promptFilter, setPromptFilter] = useState<string>(activeDiscipline);
+  const activeDiscipline = summary.user.primaryDiscipline;
+  const activeDisciplineInfo = getDisciplineInfo(activeDiscipline);
+  const certificates = summary.certificates;
+  const eligibility = summary.eligibility;
+
+  // Learner display name inline editor (for printed CPD certificates)
+  const [draftName, setDraftName] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [nameSavedNotice, setNameSavedNotice] = useState<string | null>(null);
+  const nameInput = draftName ?? summary.user.fullName;
+
+  // Prompt Library Filter & Copy (auto-resets cleanly when activeDiscipline changes)
+  const [promptFilterOverride, setPromptFilterOverride] = useState<{
+    base: DisciplineSlug;
+    value: string;
+  } | null>(null);
+  const promptFilter =
+    promptFilterOverride?.base === activeDiscipline
+      ? promptFilterOverride.value
+      : activeDiscipline;
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Reliability Register State
-  const [logs, setLogs] = useState<ReliabilityLogRecord[]>(initialLogs);
   const [projectReference, setProjectReference] = useState("");
-  const [disciplineSlug, setDisciplineSlug] = useState<DisciplineSlug>(activeDiscipline);
+  const [logDisciplineOverride, setLogDisciplineOverride] = useState<{
+    base: DisciplineSlug;
+    value: DisciplineSlug;
+  } | null>(null);
+  const disciplineSlug =
+    logDisciplineOverride?.base === activeDiscipline
+      ? logDisciplineOverride.value
+      : activeDiscipline;
   const [aiToolUsed, setAiToolUsed] = useState("Approved Enterprise AI Workspace");
   const [taskSummary, setTaskSummary] = useState("");
   const [dipSampleChecks, setDipSampleChecks] = useState("");
@@ -85,16 +94,15 @@ export function ToolkitClient({
   const [logSavedNotice, setLogSavedNotice] = useState<string | null>(null);
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
 
-  const logRequestIdRef = useRef<string>(makeRequestId());
+  const logRequestIdRef = useRef<string>(generateClientUuid());
 
   // Certificates State
-  const [certificates, setCertificates] = useState<CertificateRecord[]>(initialCertificates);
   const [issuingTier, setIssuingTier] = useState<BadgeTier | null>(null);
   const [certError, setCertError] = useState<string | null>(null);
   const [certRetryable, setCertRetryable] = useState(false);
   const certRequestIdRef = useRef<Record<BadgeTier, string>>({
-    practitioner: makeRequestId(),
-    practice_champion: makeRequestId(),
+    practitioner: generateClientUuid(),
+    practice_champion: generateClientUuid(),
   });
 
   const filteredPrompts = prompts.filter((p) => {
@@ -102,6 +110,36 @@ export function ToolkitClient({
     if (promptFilter === "shared") return p.disciplineSlug === "shared";
     return p.disciplineSlug === promptFilter || p.disciplineSlug === "shared";
   });
+
+  async function handleSaveLearnerName(e: FormEvent) {
+    e.preventDefault();
+    if (savingName) return;
+    setNameError(null);
+    setNameSavedNotice(null);
+
+    const trimmed = nameInput.trim();
+    if (trimmed.length < 2 || !/[a-zA-Z0-9]/.test(trimmed)) {
+      setNameError("Please enter a learner name with at least 2 readable characters.");
+      return;
+    }
+    if (trimmed.length > 100) {
+      setNameError("Learner name must be 100 characters or fewer.");
+      return;
+    }
+
+    setSavingName(true);
+    try {
+      const res = await updateLearnerName(trimmed);
+      if (!res.ok) {
+        setNameError(res.error || "Could not update learner name right now. Please retry.");
+        return;
+      }
+      setDraftName(null);
+      setNameSavedNotice(`Certificate display name saved as "${trimmed}".`);
+    } finally {
+      setSavingName(false);
+    }
+  }
 
   async function copyPrompt(id: string, text: string) {
     try {
@@ -152,47 +190,34 @@ export function ToolkitClient({
 
     setSavingLog(true);
     try {
-      const res = await fetch("/api/reliability-logs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectReference: projectReference.trim(),
-          disciplineSlug,
-          aiToolUsed: aiToolUsed.trim(),
-          taskSummary: taskSummary.trim(),
-          dipSampleChecks: dipSampleChecks.trim(),
-          humanSignOffNotes: humanSignOffNotes.trim(),
-          confidenceRating,
-          clientRequestId: logRequestIdRef.current,
-        }),
+      const res = await saveReliabilityLog({
+        projectReference: projectReference.trim(),
+        disciplineSlug,
+        aiToolUsed: aiToolUsed.trim(),
+        taskSummary: taskSummary.trim(),
+        dipSampleChecks: dipSampleChecks.trim(),
+        humanSignOffNotes: humanSignOffNotes.trim(),
+        confidenceRating,
+        clientRequestId: logRequestIdRef.current,
       });
-      const data = await res.json().catch(() => ({}));
+
       if (!res.ok) {
-        if (data.fieldErrors) setLogFieldErrors(data.fieldErrors);
-        setLogError(
-          data.error || "Could not save your reliability log right now. Please try again."
-        );
-        setLogRetryable(res.status >= 500 || Boolean(data.retryable));
+        if (res.fieldErrors) setLogFieldErrors(res.fieldErrors);
+        setLogError(res.error);
+        setLogRetryable(Boolean(res.retryable));
         return;
       }
 
-      if (data.log) {
-        setLogs((prev) =>
-          prev.some((item) => item.id === data.log.id) ? prev : [data.log, ...prev]
-        );
-      }
-      setLogSavedNotice("Written Reliability Decision saved to your personal cloud register.");
+      setLogSavedNotice(
+        mode === "authenticated"
+          ? "Written Reliability Decision synced to your private cloud register."
+          : "Written Reliability Decision saved locally in this browser. Optional Cloud Sync is available anytime."
+      );
       setProjectReference("");
       setTaskSummary("");
       setDipSampleChecks("");
       setHumanSignOffNotes("");
-      logRequestIdRef.current = makeRequestId();
-      router.refresh();
-    } catch {
-      setLogError(
-        "Unable to reach the cloud database. Your typed entry is preserved on screen—please retry."
-      );
-      setLogRetryable(true);
+      logRequestIdRef.current = generateClientUuid();
     } finally {
       setSavingLog(false);
     }
@@ -204,24 +229,11 @@ export function ToolkitClient({
     setLogError(null);
     setLogRetryable(false);
     try {
-      const res = await fetch(`/api/reliability-logs/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      const data = await res.json().catch(() => ({}));
+      const res = await deleteReliabilityLog(id);
       if (!res.ok) {
-        setLogError(
-          data.error || "Could not delete that reliability log right now. Please try again."
-        );
-        setLogRetryable(res.status >= 500 || Boolean(data.retryable));
-        return;
+        setLogError(res.error);
+        setLogRetryable(Boolean(res.retryable));
       }
-      setLogs((prev) => prev.filter((item) => item.id !== id));
-      router.refresh();
-    } catch {
-      setLogError(
-        "Unable to reach the cloud database while deleting your entry. Please try again."
-      );
-      setLogRetryable(true);
     } finally {
       setDeletingLogId(null);
     }
@@ -231,7 +243,7 @@ export function ToolkitClient({
     if (logs.length === 0) return;
     let content = "";
     let mime = "text/plain;charset=utf-8";
-    let filename = `property-ai-reliability-register.${format}`;
+    let filename = `academy-lab-reliability-register.${format}`;
 
     if (format === "csv") {
       mime = "text/csv;charset=utf-8";
@@ -254,9 +266,9 @@ export function ToolkitClient({
       content = [header, ...rows].join("\n");
     } else {
       mime = "text/markdown;charset=utf-8";
-      filename = "property-ai-reliability-register.md";
+      filename = "academy-lab-reliability-register.md";
       content =
-        "# Personal Written Reliability Decision Register (RICS AI Standard Aligned)\n\n" +
+        "# Written Reliability Decision Register — Academy.lab (RICS AI Standard Aligned)\n\n" +
         logs
           .map(
             (l) =>
@@ -288,37 +300,11 @@ export function ToolkitClient({
     setCertError(null);
     setCertRetryable(false);
     try {
-      const res = await fetch("/api/certificates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          badgeTier: tier,
-          disciplineSlug: activeDiscipline,
-          clientRequestId: certRequestIdRef.current[tier],
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
+      const res = await issueCertificate(tier, activeDiscipline, certRequestIdRef.current[tier]);
       if (!res.ok) {
-        setCertError(
-          data.error || "Could not issue your CPD certificate right now. Please try again."
-        );
-        setCertRetryable(res.status >= 500 || Boolean(data.retryable));
-        return;
+        setCertError(res.error);
+        setCertRetryable(Boolean(res.retryable));
       }
-
-      if (data.certificate) {
-        setCertificates((prev) =>
-          prev.some((c) => c.id === data.certificate.id)
-            ? prev
-            : [data.certificate, ...prev]
-        );
-      }
-      router.refresh();
-    } catch {
-      setCertError(
-        "Unable to reach the cloud database while issuing your certificate. Please retry."
-      );
-      setCertRetryable(true);
     } finally {
       setIssuingTier(null);
     }
@@ -333,56 +319,127 @@ export function ToolkitClient({
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-          Screen 4 · Personal Workspace
+      {/* T-00: Toolkit Header */}
+      <DrawingSheet
+        code="T-00 · Personal Workspace"
+        rightTag={mode === "authenticated" ? "Cloud Synced" : "Local Storage"}
+        ariaLabel="Personal AI Toolkit header"
+      >
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+          Academy.lab · AI toolkit &amp; governance register
         </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold text-[#181715] sm:text-3xl">
-          Personal AI Toolkit, Reliability Register &amp; CPD Certificates
+        <h1 className="mt-1 font-display text-2xl font-bold text-[var(--fg)] sm:text-3xl">
+          Personal AI toolkit, reliability register and CPD certificates.
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#504c45]">
+        <p className="mt-2 text-sm leading-relaxed text-[var(--fg-2)]">
           Copy structured Role Project Prompts for{" "}
-          <strong className="text-[#181715]">{activeDisciplineInfo.name}</strong>, record and
-          export your private RICS Written Reliability Decision logs, and issue or print your
+          <strong className="font-semibold text-[var(--fg)]">{activeDisciplineInfo.name}</strong>,
+          record and export your RICS Written Reliability Decision logs, and issue or print your
           named, dated, role-tagged CPD completion certificates.
         </p>
-        <div className="mt-4 flex flex-wrap gap-2 text-xs">
-          <a
-            href="#certificates"
-            className="rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-1.5 font-semibold text-[#181715] hover:border-[#b84a27]"
-          >
-            CPD Certificates ({certificates.length})
-          </a>
-          <a
-            href="#reliability-register"
-            className="rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-1.5 font-semibold text-[#181715] hover:border-[#b84a27]"
-          >
-            Reliability Register ({logs.length})
-          </a>
-          <a
-            href="#prompt-library"
-            className="rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-1.5 font-semibold text-[#181715] hover:border-[#b84a27]"
-          >
-            Role Prompt Library ({filteredPrompts.length})
-          </a>
-        </div>
-      </div>
 
-      {/* SECTION 1: CPD COMPLETION CERTIFICATES (LOCKED VS UNLOCKED GATES) */}
-      <section
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--rule)] pt-4">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <a
+              href="#certificates"
+              className="border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--fg)] hover:border-[var(--warn)] hover:text-[var(--warn)]"
+            >
+              CPD Certificates ({certificates.length})
+            </a>
+            <a
+              href="#reliability-register"
+              className="border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--fg)] hover:border-[var(--warn)] hover:text-[var(--warn)]"
+            >
+              Reliability Register ({logs.length})
+            </a>
+            <a
+              href="#prompt-library"
+              className="border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--fg)] hover:border-[var(--warn)] hover:text-[var(--warn)]"
+            >
+              Prompt Library ({filteredPrompts.length})
+            </a>
+          </div>
+
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.04em] text-[var(--fg-3)]">
+            <span>
+              {mode === "authenticated"
+                ? "Synced to your private cloud account"
+                : "Saved locally in this browser · optional Cloud Sync available"}
+            </span>
+            {mode === "guest" ? (
+              <button
+                type="button"
+                onClick={() => openAuthModal("register")}
+                className="inline-flex cursor-pointer items-center gap-1 border border-[var(--rule-2)] px-2 py-1 text-[var(--fg)] hover:border-[var(--warn)] hover:text-[var(--warn)]"
+              >
+                <Cloud className="h-3 w-3 text-[var(--warn)]" aria-hidden="true" />
+                <span>Sync</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </DrawingSheet>
+
+      {/* T-01: CPD Completion Certificates */}
+      <DrawingSheet
         id="certificates"
-        aria-label="CPD Completion Certificates"
-        className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs"
+        code="T-01 · CPD Certificates"
+        rightTag={activeDisciplineInfo.code}
+        ariaLabel="CPD Completion Certificates"
       >
-        <div className="border-b border-[#e3ddd2] pb-4">
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-            Named, Dated &amp; Role-Tagged Credentials
+        <div className="border-b border-[var(--rule)] pb-4">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+            Named, dated &amp; role-tagged credentials
           </p>
-          <h2 className="mt-0.5 font-display text-xl font-semibold text-[#181715]">
-            CPD Completion Certificates ({activeDisciplineInfo.shortName})
+          <h2 className="mt-0.5 font-display text-xl font-bold text-[var(--fg)]">
+            CPD completion certificates ({activeDisciplineInfo.shortName}).
           </h2>
         </div>
+
+        {/* Inline Learner Display Name Editor */}
+        <form
+          onSubmit={handleSaveLearnerName}
+          noValidate
+          className="mt-4 border border-[var(--rule)] bg-[var(--bg)] p-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="learner-cert-name"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--fg-3)]"
+              >
+                Learner name printed on CPD certificates
+              </label>
+              <input
+                id="learner-cert-name"
+                type="text"
+                value={nameInput}
+                onChange={(e) => {
+                  setDraftName(e.target.value);
+                  setNameError(null);
+                  setNameSavedNotice(null);
+                }}
+                placeholder="Enter your name before issuing a certificate"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              id="save-learner-name-btn"
+              disabled={savingName}
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border border-[var(--rule-2)] bg-[var(--surface-2)] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--fg)] transition hover:border-[var(--fg)] disabled:opacity-50"
+            >
+              {savingName ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              <span>Save name</span>
+            </button>
+          </div>
+          {nameError ? (
+            <p className="mt-1.5 text-xs text-[var(--danger)]">{nameError}</p>
+          ) : null}
+          {nameSavedNotice ? (
+            <p className="mt-1.5 text-xs text-[var(--ok)]">{nameSavedNotice}</p>
+          ) : null}
+        </form>
 
         {certError ? (
           <div className="mt-4">
@@ -395,7 +452,7 @@ export function ToolkitClient({
             ) : (
               <div
                 role="alert"
-                className="rounded-lg border border-[#e5b7b7] bg-[#fdf0f0] px-4 py-3 text-xs text-[#6d1818]"
+                className="border border-[var(--danger)] border-l-2 bg-[var(--danger-tint)] px-4 py-3 text-xs text-[var(--fg)]"
               >
                 {certError}
               </div>
@@ -405,40 +462,40 @@ export function ToolkitClient({
 
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           {/* Practitioner Certificate Card */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#e3ddd2] bg-[#faf8f4] p-5">
+          <div className="flex flex-col justify-between border border-[var(--rule)] bg-[var(--bg)] p-5">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#181715]">
-                  Parts 1–3 · Practitioner Badge
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--fg)]">
+                  Parts 1–3 · Practitioner badge
                 </span>
                 {practitionerCert ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#eef7f2] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1e6b47]">
+                  <span className="inline-flex items-center gap-1 border border-[var(--ok)] bg-[var(--ok-tint)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--ok)]">
                     <CheckCircle2 className="h-3 w-3" /> Issued
                   </span>
                 ) : eligibility.practitionerEligible ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#fbf1ec] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#b84a27]">
-                    <Sparkles className="h-3 w-3" /> Ready to Issue
+                  <span className="inline-flex items-center gap-1 border border-[var(--warn)] bg-[var(--warn-tint)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--warn)]">
+                    Ready to issue
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#ede8dd] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#666056]">
+                  <span className="inline-flex items-center gap-1 border border-[var(--rule-2)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] font-medium uppercase text-[var(--fg-3)]">
                     <Lock className="h-3 w-3" /> Locked
                   </span>
                 )}
               </div>
 
-              <h3 className="mt-2 font-display text-lg font-semibold text-[#181715]">
+              <h3 className="mt-2 font-display text-lg font-bold text-[var(--fg)]">
                 CPD Practitioner Certificate
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#504c45]">
+              <p className="mt-1 text-xs leading-relaxed text-[var(--fg-2)]">
                 4.0–4.5 CPD hours · {activeDisciplineInfo.name} · RICS Responsible Use of AI
-                Governance &amp; Capstone verified.
+                governance and capstone verified.
               </p>
 
               {!eligibility.practitionerEligible && !practitionerCert ? (
-                <ul className="mt-3 space-y-1.5 text-xs text-[#666056]">
+                <ul className="mt-3 space-y-1.5 text-xs text-[var(--fg-2)]">
                   {eligibility.practitionerMissing.map((item) => (
                     <li key={item} className="flex items-start gap-2">
-                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8c4f08]" />
+                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warn)]" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -450,10 +507,10 @@ export function ToolkitClient({
               {practitionerCert ? (
                 <Link
                   href={`/certificates/${practitionerCert.id}`}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#1e6b47] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#175538]"
+                  className="inline-flex w-full items-center justify-center gap-2 border border-[var(--ok)] bg-[var(--ok-tint)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--ok)] transition hover:bg-[var(--sel)]"
                 >
                   <Award className="h-4 w-4" />
-                  <span>View &amp; Print Certificate ({practitionerCert.certificateCode})</span>
+                  <span>View &amp; print ({practitionerCert.certificateCode})</span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </Link>
               ) : (
@@ -462,12 +519,12 @@ export function ToolkitClient({
                   id="issue-practitioner-cert-btn"
                   disabled={!eligibility.practitionerEligible || issuingTier !== null}
                   onClick={() => void handleIssueCertificate("practitioner")}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#b84a27] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#97391b] disabled:cursor-not-allowed disabled:bg-[#cfc7b8] disabled:text-[#666056]"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--rule-2)] disabled:bg-[var(--surface-2)] disabled:text-[var(--fg-3)]"
                 >
                   {issuingTier === "practitioner" ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Issuing Certificate...</span>
+                      <span>Issuing certificate...</span>
                     </>
                   ) : eligibility.practitionerEligible ? (
                     <>
@@ -477,7 +534,7 @@ export function ToolkitClient({
                   ) : (
                     <>
                       <Lock className="h-3.5 w-3.5" />
-                      <span>Complete Remaining Steps to Unlock</span>
+                      <span>Complete remaining steps</span>
                     </>
                   )}
                 </button>
@@ -486,41 +543,41 @@ export function ToolkitClient({
           </div>
 
           {/* Practice Champion Certificate Card */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#e3ddd2] bg-[#faf8f4] p-5">
+          <div className="flex flex-col justify-between border border-[var(--rule)] bg-[var(--bg)] p-5">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#181715]">
-                  Part 4 · Practice Champion Badge
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--fg)]">
+                  Part 4 · Practice Champion badge
                 </span>
                 {championCert ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#eef7f2] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1e6b47]">
+                  <span className="inline-flex items-center gap-1 border border-[var(--ok)] bg-[var(--ok-tint)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--ok)]">
                     <CheckCircle2 className="h-3 w-3" /> Issued
                   </span>
                 ) : eligibility.practiceChampionEligible ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#fbf1ec] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#b84a27]">
-                    <Sparkles className="h-3 w-3" /> Ready to Issue
+                  <span className="inline-flex items-center gap-1 border border-[var(--warn)] bg-[var(--warn-tint)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--warn)]">
+                    Ready to issue
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded bg-[#ede8dd] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#666056]">
+                  <span className="inline-flex items-center gap-1 border border-[var(--rule-2)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] font-medium uppercase text-[var(--fg-3)]">
                     <Lock className="h-3 w-3" /> Locked
                   </span>
                 )}
               </div>
 
-              <h3 className="mt-2 font-display text-lg font-semibold text-[#181715]">
+              <h3 className="mt-2 font-display text-lg font-bold text-[var(--fg)]">
                 Practice Champion Certificate
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#504c45]">
-                5.5–6.0 CPD hours · Covers shared <code className="font-mono">SKILL.md</code>{" "}
+              <p className="mt-1 text-xs leading-relaxed text-[var(--fg-2)]">
+                5.5–6.0 CPD hours · Covers shared <code className="font-mono text-[var(--fg)]">SKILL.md</code>{" "}
                 playbooks, deterministic check scripts, RAG risk registers, and 20-case golden
                 evaluation suites.
               </p>
 
               {!eligibility.practiceChampionEligible && !championCert ? (
-                <ul className="mt-3 space-y-1.5 text-xs text-[#666056]">
+                <ul className="mt-3 space-y-1.5 text-xs text-[var(--fg-2)]">
                   {eligibility.practiceChampionMissing.map((item) => (
                     <li key={item} className="flex items-start gap-2">
-                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8c4f08]" />
+                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warn)]" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -532,10 +589,10 @@ export function ToolkitClient({
               {championCert ? (
                 <Link
                   href={`/certificates/${championCert.id}`}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#181715] px-4 py-2.5 text-xs font-semibold text-[#f8f6f1] transition hover:bg-[#b84a27]"
+                  className="inline-flex w-full items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--bg)] transition hover:opacity-90"
                 >
                   <Award className="h-4 w-4" />
-                  <span>View &amp; Print Champion Cert ({championCert.certificateCode})</span>
+                  <span>View &amp; print ({championCert.certificateCode})</span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </Link>
               ) : (
@@ -544,12 +601,12 @@ export function ToolkitClient({
                   id="issue-champion-cert-btn"
                   disabled={!eligibility.practiceChampionEligible || issuingTier !== null}
                   onClick={() => void handleIssueCertificate("practice_champion")}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#181715] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#b84a27] disabled:cursor-not-allowed disabled:bg-[#cfc7b8] disabled:text-[#666056]"
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:border-[var(--rule-2)] disabled:bg-[var(--surface-2)] disabled:text-[var(--fg-3)]"
                 >
                   {issuingTier === "practice_champion" ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Issuing Champion Badge...</span>
+                      <span>Issuing champion badge...</span>
                     </>
                   ) : eligibility.practiceChampionEligible ? (
                     <>
@@ -559,7 +616,7 @@ export function ToolkitClient({
                   ) : (
                     <>
                       <Lock className="h-3.5 w-3.5" />
-                      <span>Complete Part 4 to Unlock</span>
+                      <span>Complete Part 4 to unlock</span>
                     </>
                   )}
                 </button>
@@ -568,35 +625,35 @@ export function ToolkitClient({
           </div>
         </div>
 
-        {/* All Previously Issued Certificates across other disciplines */}
+        {/* All Previously Issued Certificates */}
         {certificates.length > 0 ? (
-          <div className="mt-5 border-t border-[#e3ddd2] pt-4">
-            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#666056]">
-              Your Issued Certificates ({certificates.length})
+          <div className="mt-5 border-t border-[var(--rule)] pt-4">
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--fg-3)]">
+              Issued certificates ({certificates.length})
             </h3>
             <div className="mt-2.5 space-y-2">
               {certificates.map((cert) => (
                 <div
                   key={cert.id}
-                  className="flex flex-col gap-2 rounded-lg border border-[#e3ddd2] bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2 border border-[var(--rule)] bg-[var(--bg)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
-                    <p className="text-sm font-semibold text-[#181715]">
+                    <p className="text-sm font-semibold text-[var(--fg)]">
                       {cert.badgeTier === "practice_champion"
                         ? "Practice Champion"
                         : "CPD Practitioner"}{" "}
                       · {cert.disciplineLabel}
                     </p>
-                    <p className="font-mono text-[11px] text-[#746e64]">
-                      {cert.certificateCode} · {cert.cpdHours.toFixed(1)} CPD hrs · Issued{" "}
-                      {new Date(cert.issuedAt).toLocaleDateString("en-AU")}
+                    <p className="font-mono text-[11px] text-[var(--fg-3)]">
+                      {cert.certificateCode} · {cert.learnerName} · {cert.cpdHours.toFixed(1)} CPD
+                      hrs · Issued {new Date(cert.issuedAt).toLocaleDateString("en-AU")}
                     </p>
                   </div>
                   <Link
                     href={`/certificates/${cert.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-1.5 text-xs font-semibold text-[#181715] hover:border-[#b84a27] hover:text-[#b84a27]"
+                    className="inline-flex items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--fg)] hover:border-[var(--warn)] hover:text-[var(--warn)]"
                   >
-                    <span>Open Printable View</span>
+                    <span>Open printable view</span>
                     <ExternalLink className="h-3.5 w-3.5" />
                   </Link>
                 </div>
@@ -604,21 +661,22 @@ export function ToolkitClient({
             </div>
           </div>
         ) : null}
-      </section>
+      </DrawingSheet>
 
-      {/* SECTION 2: WRITTEN RELIABILITY DECISION REGISTER */}
-      <section
+      {/* T-02: Written Reliability Decision Register */}
+      <DrawingSheet
         id="reliability-register"
-        aria-label="Written Reliability Decision Register"
-        className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs"
+        code="T-02 · Reliability Register"
+        rightTag="RICS AI Log"
+        ariaLabel="Written Reliability Decision Register"
       >
-        <div className="flex flex-col gap-3 border-b border-[#e3ddd2] pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-[var(--rule)] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-              March 2026 RICS Responsible Use of AI Log
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+              March 2026 RICS Responsible Use of AI log
             </p>
-            <h2 className="mt-0.5 font-display text-xl font-semibold text-[#181715]">
-              Personal Written Reliability Decision Register
+            <h2 className="mt-0.5 font-display text-xl font-bold text-[var(--fg)]">
+              Written reliability decision register.
             </h2>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -626,7 +684,7 @@ export function ToolkitClient({
               type="button"
               onClick={() => exportLogs("md")}
               disabled={logs.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-1.5 text-xs font-semibold text-[#181715] transition hover:border-[#181715] disabled:opacity-45"
+              className="inline-flex cursor-pointer items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--fg)] transition hover:border-[var(--fg)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export Markdown</span>
@@ -635,7 +693,7 @@ export function ToolkitClient({
               type="button"
               onClick={() => exportLogs("csv")}
               disabled={logs.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-1.5 text-xs font-semibold text-[#181715] transition hover:border-[#181715] disabled:opacity-45"
+              className="inline-flex cursor-pointer items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--fg)] transition hover:border-[var(--fg)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <FileText className="h-3.5 w-3.5" />
               <span>Export CSV</span>
@@ -648,7 +706,7 @@ export function ToolkitClient({
         </div>
 
         {logSavedNotice ? (
-          <div className="mt-4 rounded-lg border border-[#bddbc9] bg-[#eef7f2] px-4 py-3 text-xs font-medium text-[#1e6b47]">
+          <div className="mt-4 border border-[var(--ok)] border-l-2 bg-[var(--ok-tint)] px-4 py-3 text-xs font-medium text-[var(--ok)]">
             {logSavedNotice}
           </div>
         ) : null}
@@ -664,7 +722,7 @@ export function ToolkitClient({
             ) : (
               <div
                 role="alert"
-                className="rounded-lg border border-[#e5b7b7] bg-[#fdf0f0] px-4 py-3 text-xs text-[#6d1818]"
+                className="border border-[var(--danger)] border-l-2 bg-[var(--danger-tint)] px-4 py-3 text-xs text-[var(--fg)]"
               >
                 {logError}
               </div>
@@ -672,12 +730,21 @@ export function ToolkitClient({
           </div>
         ) : null}
 
-        <form onSubmit={handleSaveLog} noValidate className="mt-5 space-y-4 rounded-lg border border-[#eae4d8] bg-[#faf8f4] p-4">
-          <p className="text-xs font-semibold text-[#181715]">Log a New Written Reliability Decision</p>
+        <form
+          onSubmit={handleSaveLog}
+          noValidate
+          className="mt-5 space-y-4 border border-[var(--rule)] bg-[var(--bg)] p-4"
+        >
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--fg)]">
+            Log a new written reliability decision
+          </p>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <label htmlFor="tk-log-ref" className="block text-xs font-semibold text-[#181715]">
-                Redacted Reference
+              <label
+                htmlFor="tk-log-ref"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+              >
+                Redacted reference
               </label>
               <input
                 id="tk-log-ref"
@@ -686,25 +753,35 @@ export function ToolkitClient({
                 onChange={(e) => {
                   setProjectReference(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, projectReference: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
                 placeholder="[SITE-ALPHA] Tender Review"
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.projectReference ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.projectReference}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">
+                  {logFieldErrors.projectReference}
+                </p>
               ) : null}
             </div>
 
             <div>
-              <label htmlFor="tk-log-disc" className="block text-xs font-semibold text-[#181715]">
+              <label
+                htmlFor="tk-log-disc"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+              >
                 Discipline
               </label>
               <select
                 id="tk-log-disc"
                 value={disciplineSlug}
-                onChange={(e) => setDisciplineSlug(e.target.value as DisciplineSlug)}
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                onChange={(e) =>
+                  setLogDisciplineOverride({
+                    base: activeDiscipline,
+                    value: e.target.value as DisciplineSlug,
+                  })
+                }
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
               >
                 {DISCIPLINES.map((d) => (
                   <option key={d.slug} value={d.slug}>
@@ -715,8 +792,11 @@ export function ToolkitClient({
             </div>
 
             <div>
-              <label htmlFor="tk-log-tool" className="block text-xs font-semibold text-[#181715]">
-                Approved AI Tool Used
+              <label
+                htmlFor="tk-log-tool"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+              >
+                Approved AI tool used
               </label>
               <input
                 id="tk-log-tool"
@@ -725,20 +805,23 @@ export function ToolkitClient({
                 onChange={(e) => {
                   setAiToolUsed(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, aiToolUsed: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.aiToolUsed ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.aiToolUsed}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">{logFieldErrors.aiToolUsed}</p>
               ) : null}
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="tk-log-task" className="block text-xs font-semibold text-[#181715]">
-                How AI Assisted the Task
+              <label
+                htmlFor="tk-log-task"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+              >
+                How AI assisted the task
               </label>
               <textarea
                 id="tk-log-task"
@@ -747,19 +830,22 @@ export function ToolkitClient({
                 onChange={(e) => {
                   setTaskSummary(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, taskSummary: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
                 placeholder="Describe the redacted drafting or extraction step..."
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.taskSummary ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.taskSummary}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">{logFieldErrors.taskSummary}</p>
               ) : null}
             </div>
 
             <div>
-              <label htmlFor="tk-log-dip" className="block text-xs font-semibold text-[#181715]">
-                Dip-Sampling &amp; Independent Checks
+              <label
+                htmlFor="tk-log-dip"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+              >
+                Dip-sampling &amp; independent checks
               </label>
               <textarea
                 id="tk-log-dip"
@@ -768,13 +854,15 @@ export function ToolkitClient({
                 onChange={(e) => {
                   setDipSampleChecks(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, dipSampleChecks: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
                 placeholder="Record sample rate and deterministic/source checks..."
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.dipSampleChecks ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.dipSampleChecks}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">
+                  {logFieldErrors.dipSampleChecks}
+                </p>
               ) : null}
             </div>
           </div>
@@ -783,9 +871,9 @@ export function ToolkitClient({
             <div className="sm:col-span-2">
               <label
                 htmlFor="tk-log-signoff"
-                className="block text-xs font-semibold text-[#181715]"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
               >
-                Qualified Human Sign-Off Decision &amp; Limitations
+                Qualified human sign-off decision &amp; limitations
               </label>
               <input
                 id="tk-log-signoff"
@@ -794,19 +882,24 @@ export function ToolkitClient({
                 onChange={(e) => {
                   setHumanSignOffNotes(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, humanSignOffNotes: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
                 placeholder="e.g., Approved for internal review after Excel verification; final valuation by API Valuer."
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.humanSignOffNotes ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.humanSignOffNotes}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">
+                  {logFieldErrors.humanSignOffNotes}
+                </p>
               ) : null}
             </div>
 
             <div>
-              <label htmlFor="tk-log-rating" className="block text-xs font-semibold text-[#181715]">
-                Reliability Rating
+              <label
+                htmlFor="tk-log-rating"
+                className="block font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+              >
+                Reliability rating
               </label>
               <select
                 id="tk-log-rating"
@@ -814,7 +907,7 @@ export function ToolkitClient({
                 onChange={(e) =>
                   setConfidenceRating(e.target.value as "low" | "moderate" | "high")
                 }
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
               >
                 <option value="high">High — Verified with edits</option>
                 <option value="moderate">Moderate — Specialist follow-up</option>
@@ -827,46 +920,46 @@ export function ToolkitClient({
             type="submit"
             id="toolkit-save-log-btn"
             disabled={savingLog}
-            className="inline-flex items-center gap-2 rounded-md bg-[#b84a27] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#97391b] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex cursor-pointer items-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {savingLog ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Saving Reliability Log...</span>
+                <span>Saving reliability log...</span>
               </>
             ) : (
-              <span>Save Reliability Log</span>
+              <span>Save reliability log</span>
             )}
           </button>
         </form>
 
-        {/* Saved Cloud Logs List */}
+        {/* Saved Logs List */}
         <div className="mt-5 space-y-3">
           {logs.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[#cfc7b8] p-5 text-center text-xs text-[#666056]">
+            <p className="border border-dashed border-[var(--rule-2)] p-5 text-center text-xs text-[var(--fg-3)]">
               No Written Reliability Decisions logged yet. Save your first redacted decision above
-              to start your RICS-aligned personal audit trail.
+              to start your RICS-aligned audit trail.
             </p>
           ) : (
             logs.map((log) => (
               <article
                 key={log.id}
-                className="rounded-lg border border-[#e3ddd2] bg-white p-4"
+                className="border border-[var(--rule)] bg-[var(--bg)] p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-[#181715]">
+                      <h3 className="text-sm font-semibold text-[var(--fg)]">
                         {log.projectReference}
                       </h3>
-                      <span className="rounded bg-[#f1ede4] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#504c45]">
+                      <span className="border border-[var(--rule-2)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--fg-2)]">
                         {getDisciplineInfo(log.disciplineSlug).shortName}
                       </span>
-                      <span className="rounded bg-[#eef7f2] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#1e6b47]">
+                      <span className="border border-[var(--ok)] bg-[var(--ok-tint)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--ok)]">
                         {log.confidenceRating}
                       </span>
                     </div>
-                    <p className="mt-0.5 font-mono text-[11px] text-[#746e64]">
+                    <p className="mt-0.5 font-mono text-[11px] text-[var(--fg-3)]">
                       {log.aiToolUsed} · Logged{" "}
                       {new Date(log.createdAt).toLocaleDateString("en-AU")}
                     </p>
@@ -876,58 +969,70 @@ export function ToolkitClient({
                     onClick={() => void handleDeleteLog(log.id)}
                     disabled={deletingLogId === log.id}
                     aria-label={`Delete log ${log.projectReference}`}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-[#746e64] transition hover:bg-[#fdf0f0] hover:text-[#9f2525] disabled:opacity-50"
+                    className="inline-flex cursor-pointer items-center gap-1 border border-transparent px-2 py-1 font-mono text-[11px] text-[var(--fg-3)] transition hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Delete</span>
                   </button>
                 </div>
-                <dl className="mt-3 grid gap-2 text-xs text-[#47433c] sm:grid-cols-3">
+                <dl className="mt-3 grid gap-3 border-t border-[var(--rule)] pt-3 text-xs text-[var(--fg-2)] sm:grid-cols-3">
                   <div>
-                    <dt className="font-semibold text-[#181715]">AI Scope</dt>
-                    <dd className="mt-0.5 leading-relaxed">{log.taskSummary}</dd>
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--fg-3)]">
+                      AI scope
+                    </dt>
+                    <dd className="mt-1 leading-relaxed">{log.taskSummary}</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[#181715]">Dip-Sampling &amp; Checks</dt>
-                    <dd className="mt-0.5 leading-relaxed">{log.dipSampleChecks}</dd>
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--fg-3)]">
+                      Dip-sampling &amp; checks
+                    </dt>
+                    <dd className="mt-1 leading-relaxed">{log.dipSampleChecks}</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[#181715]">Human Sign-Off</dt>
-                    <dd className="mt-0.5 leading-relaxed">{log.humanSignOffNotes}</dd>
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--fg-3)]">
+                      Human sign-off
+                    </dt>
+                    <dd className="mt-1 leading-relaxed">{log.humanSignOffNotes}</dd>
                   </div>
                 </dl>
               </article>
             ))
           )}
         </div>
-      </section>
+      </DrawingSheet>
 
-      {/* SECTION 3: ROLE-SPECIFIC COPYABLE PROJECT PROMPTS */}
-      <section
+      {/* T-03: Role-Specific Copyable Project Prompts */}
+      <DrawingSheet
         id="prompt-library"
-        aria-label="Personal Role Prompt Library"
-        className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs"
+        code="T-03 · Prompt Library"
+        rightTag={`${filteredPrompts.length} Templates`}
+        ariaLabel="Role Prompt Library"
       >
-        <div className="flex flex-col gap-3 border-b border-[#e3ddd2] pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-[var(--rule)] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-              Copy &amp; Run in Your Approved Workplace AI Tool
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+              Copy &amp; run in your approved workplace AI tool
             </p>
-            <h2 className="mt-0.5 font-display text-xl font-semibold text-[#181715]">
-              Role-Specific Structured Project Prompts
+            <h2 className="mt-0.5 font-display text-xl font-bold text-[var(--fg)]">
+              Role-specific structured project prompts.
             </h2>
           </div>
           <select
             aria-label="Filter prompt library by discipline"
             value={promptFilter}
-            onChange={(e) => setPromptFilter(e.target.value)}
-            className="rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3 py-2 text-xs font-semibold text-[#181715] focus:border-[#b84a27] focus:outline-none"
+            onChange={(e) =>
+              setPromptFilterOverride({
+                base: activeDiscipline,
+                value: e.target.value,
+              })
+            }
+            className="border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-xs font-medium text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
           >
             <option value={activeDiscipline}>
-              Active Field: {activeDisciplineInfo.shortName} + Shared Core
+              Active field: {activeDisciplineInfo.shortName} + Shared Core
             </option>
-            <option value="all">All 7 Disciplines + Shared Core ({prompts.length})</option>
-            <option value="shared">Shared Core &amp; Practice Champion Only</option>
+            <option value="all">All 7 disciplines + Shared Core ({prompts.length})</option>
+            <option value="shared">Shared Core &amp; Practice Champion only</option>
             {DISCIPLINES.filter((d) => d.slug !== activeDiscipline).map((d) => (
               <option key={d.slug} value={d.slug}>
                 {d.name} + Shared Core
@@ -940,27 +1045,25 @@ export function ToolkitClient({
           {filteredPrompts.map((p) => (
             <article
               key={p.id}
-              className="rounded-xl border border-[#e3ddd2] bg-[#faf8f4] p-4"
+              className="border border-[var(--rule)] bg-[var(--bg)] p-4"
             >
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#b84a27]">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
                     {p.lessonCode} ·{" "}
                     {p.disciplineSlug === "shared"
                       ? "Shared Core"
                       : getDisciplineInfo(p.disciplineSlug).shortName}
                   </span>
-                  <h3 className="font-display text-base font-semibold text-[#181715]">
-                    {p.title}
-                  </h3>
+                  <h3 className="font-display text-base font-bold text-[var(--fg)]">{p.title}</h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => void copyPrompt(p.id, p.structuredPrompt)}
-                  className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.05em] transition ${
                     copiedId === p.id
-                      ? "bg-[#1e6b47] text-white"
-                      : "bg-[#181715] text-[#f8f6f1] hover:bg-[#b84a27]"
+                      ? "border-[var(--ok)] bg-[var(--ok-tint)] text-[var(--ok)]"
+                      : "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)] hover:opacity-90"
                   }`}
                 >
                   {copiedId === p.id ? (
@@ -971,12 +1074,12 @@ export function ToolkitClient({
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      <span>Copy Prompt</span>
+                      <span>Copy prompt</span>
                     </>
                   )}
                 </button>
               </div>
-              <pre className="mt-3 max-h-56 overflow-x-auto overflow-y-auto rounded-lg border border-[#ddd6c8] bg-white p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-[#181715]">
+              <pre className="mt-3 max-h-56 overflow-x-auto overflow-y-auto border border-[var(--rule)] bg-[var(--bg-2)] p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-[var(--fg)]">
                 {p.structuredPrompt}
               </pre>
               <div className="mt-3">
@@ -985,7 +1088,7 @@ export function ToolkitClient({
             </article>
           ))}
         </div>
-      </section>
+      </DrawingSheet>
     </div>
   );
 }

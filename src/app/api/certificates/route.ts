@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbQuery } from "@/lib/db";
 import { getLearnerProgressSummary } from "@/lib/progress";
-import { getDisciplineInfo } from "@/data/disciplines";
+import { computeCertificateMetadata, generateCertificateCode } from "@/lib/progress-core";
 import { handleApiError, jsonError, parseJsonBody } from "@/lib/api-response";
 import { issueCertificateSchema } from "@/lib/validation";
 import type { CertificateRecord, DisciplineSlug } from "@/data/types";
@@ -40,7 +40,7 @@ export async function GET() {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return jsonError("Please sign in to view your CPD certificates.", 401);
+      return jsonError("Please sign in to view your cloud-synced CPD certificates.", 401);
     }
 
     const summary = await getLearnerProgressSummary(user);
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return jsonError("Please sign in to issue a CPD certificate.", 401);
+      return jsonError("Please sign in to issue a cloud-synced CPD certificate.", 401);
     }
 
     const body = await parseJsonBody(request);
@@ -84,28 +84,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const discipline = getDisciplineInfo(parsed.disciplineSlug);
-    const fastTracked = summary.diagnostic?.recommendedPathway === "level_2";
-    const cpdHours =
-      parsed.badgeTier === "practice_champion"
-        ? fastTracked
-          ? 5.5
-          : 6.0
-        : fastTracked
-          ? 4.0
-          : 4.5;
-
-    const pathwayLabel =
-      parsed.badgeTier === "practice_champion"
-        ? "Level 3 Practice Champion"
-        : fastTracked
-          ? "Level 2 Fast-Track Practitioner"
-          : "Level 1 Foundations & Practitioner";
+    const { discipline, cpdHours, pathwayLabel } = computeCertificateMetadata({
+      badgeTier: parsed.badgeTier,
+      disciplineSlug: parsed.disciplineSlug,
+      diagnostic: summary.diagnostic,
+    });
 
     const certId = crypto.randomUUID();
     const randomSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();
-    const tierCode = parsed.badgeTier === "practice_champion" ? "CHM" : "PRC";
-    const certificateCode = `PAA-${discipline.code}-${tierCode}-${randomSuffix}`;
+    const certificateCode = generateCertificateCode(
+      discipline.code,
+      parsed.badgeTier,
+      randomSuffix
+    );
 
     const insertRes = await dbQuery<CertificateRow>(
       `INSERT INTO certificates (

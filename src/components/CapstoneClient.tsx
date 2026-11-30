@@ -2,7 +2,6 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Award,
   CheckCircle2,
@@ -11,6 +10,11 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { getCapstoneExam } from "@/data/curriculum";
+import { getDisciplineInfo } from "@/data/disciplines";
+import { generateClientUuid, type CapstoneFeedbackItem } from "@/lib/progress-core";
+import { useAcademyState } from "@/components/AcademyStateProvider";
+import { DrawingSheet } from "@/components/DrawingSheet";
 import {
   ConfidentialityRedactionNotice,
   HumanSignOffNotice,
@@ -23,22 +27,40 @@ import type {
   DisciplineInfo,
 } from "@/data/types";
 
-interface CapstoneFeedbackItem {
-  id: string;
-  clauseRef: string;
-  isTrap: boolean;
-  wasSelected: boolean;
-  explanation: string;
+function buildCapstoneResult(exam: CapstoneExam, record: CapstoneRecord) {
+  return {
+    correctCount: record.correctCount,
+    passed: record.passed,
+    feedback: exam.statements.map((s) => ({
+      id: s.id,
+      clauseRef: s.clauseRef,
+      isTrap: s.isTrap,
+      wasSelected: record.selectedTrapIds.includes(s.id),
+      explanation: s.explanation,
+    })),
+  };
 }
 
-function makeRequestId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+export function CapstoneClient() {
+  const { summary } = useAcademyState();
+  const disciplineSlug = summary.user.primaryDiscipline;
+  const discipline = getDisciplineInfo(disciplineSlug);
+  const exam = getCapstoneExam(disciplineSlug);
+  const existingCapstone = summary.capstones[disciplineSlug] ?? null;
+
+  return (
+    <CapstoneWorkspaceInner
+      key={disciplineSlug}
+      exam={exam}
+      discipline={discipline}
+      existingCapstone={existingCapstone}
+      reliabilityLogsCount={summary.reliabilityLogsCount}
+      eligibility={summary.eligibility}
+    />
+  );
 }
 
-export function CapstoneClient({
+function CapstoneWorkspaceInner({
   exam,
   discipline,
   existingCapstone,
@@ -51,40 +73,27 @@ export function CapstoneClient({
   reliabilityLogsCount: number;
   eligibility: CertificateEligibility;
 }) {
-  const router = useRouter();
+  const { mode, submitCapstone, saveReliabilityLog } = useAcademyState();
 
   // Capstone Exam State
-  const [selectedIds, setSelectedIds] = useState<string[]>(
-    existingCapstone?.selectedTrapIds ?? []
-  );
-  const [reflectionSummary, setReflectionSummary] = useState<string>(
-    existingCapstone?.reflectionSummary ?? ""
-  );
+  const [draftSelectedIds, setDraftSelectedIds] = useState<string[] | null>(null);
+  const [draftReflection, setDraftReflection] = useState<string | null>(null);
   const [examSubmitting, setExamSubmitting] = useState(false);
   const [examError, setExamError] = useState<string | null>(null);
   const [examRetryable, setExamRetryable] = useState(false);
   const [examFieldErrors, setExamFieldErrors] = useState<Record<string, string>>({});
-  const [examResult, setExamResult] = useState<{
+  const [submittedResult, setSubmittedResult] = useState<{
     correctCount: number;
     passed: boolean;
     feedback: CapstoneFeedbackItem[];
-  } | null>(
-    existingCapstone
-      ? {
-          correctCount: existingCapstone.correctCount,
-          passed: existingCapstone.passed,
-          feedback: exam.statements.map((s) => ({
-            id: s.id,
-            clauseRef: s.clauseRef,
-            isTrap: s.isTrap,
-            wasSelected: existingCapstone.selectedTrapIds.includes(s.id),
-            explanation: s.explanation,
-          })),
-        }
-      : null
-  );
+  } | null>(null);
 
-  const examRequestIdRef = useRef<string>(makeRequestId());
+  const examRequestIdRef = useRef<string>(generateClientUuid());
+
+  const selectedIds = draftSelectedIds ?? existingCapstone?.selectedTrapIds ?? [];
+  const reflectionSummary = draftReflection ?? existingCapstone?.reflectionSummary ?? "";
+  const examResult =
+    submittedResult ?? (existingCapstone ? buildCapstoneResult(exam, existingCapstone) : null);
 
   // Embedded Written Reliability Decision State
   const [projectReference, setProjectReference] = useState("");
@@ -97,27 +106,23 @@ export function CapstoneClient({
   const [logError, setLogError] = useState<string | null>(null);
   const [logRetryable, setLogRetryable] = useState(false);
   const [logFieldErrors, setLogFieldErrors] = useState<Record<string, string>>({});
-  const [logSavedCount, setLogSavedCount] = useState(reliabilityLogsCount);
   const [logSuccessBanner, setLogSuccessBanner] = useState<string | null>(null);
 
-  const logRequestIdRef = useRef<string>(makeRequestId());
+  const logRequestIdRef = useRef<string>(generateClientUuid());
 
   function toggleStatement(id: string) {
     setExamError(null);
     setExamFieldErrors((p) => ({ ...p, selectedTrapIds: "" }));
-    examRequestIdRef.current = makeRequestId();
-    setSelectedIds((prev) => {
-      if (prev.includes(id)) {
-        return prev.filter((item) => item !== id);
-      }
-      if (prev.length >= 3) {
-        return prev;
-      }
-      return [...prev, id];
-    });
+    examRequestIdRef.current = generateClientUuid();
+    const current = draftSelectedIds ?? existingCapstone?.selectedTrapIds ?? [];
+    if (current.includes(id)) {
+      setDraftSelectedIds(current.filter((item) => item !== id));
+    } else if (current.length < 3) {
+      setDraftSelectedIds([...current, id]);
+    }
   }
 
-  async function submitCapstone() {
+  async function handleSubmitCapstone() {
     if (examSubmitting) return;
     setExamError(null);
     setExamRetryable(false);
@@ -136,43 +141,30 @@ export function CapstoneClient({
 
     setExamSubmitting(true);
     try {
-      const res = await fetch("/api/capstone", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          disciplineSlug: discipline.slug,
-          selectedTrapIds: selectedIds,
-          reflectionSummary: trimmedRef,
-          clientRequestId: examRequestIdRef.current,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
+      const res = await submitCapstone(
+        discipline.slug,
+        selectedIds,
+        trimmedRef,
+        examRequestIdRef.current
+      );
       if (!res.ok) {
-        if (data.fieldErrors) setExamFieldErrors(data.fieldErrors);
-        setExamError(
-          data.error || "Could not submit your Capstone Exam right now. Please try again."
-        );
-        setExamRetryable(res.status >= 500 || Boolean(data.retryable));
+        if (res.fieldErrors) setExamFieldErrors(res.fieldErrors);
+        setExamError(res.error);
+        setExamRetryable(Boolean(res.retryable));
         return;
       }
 
-      setExamResult({
-        correctCount: data.correctCount,
-        passed: data.passed,
-        feedback: data.feedback,
+      setSubmittedResult({
+        correctCount: res.correctCount,
+        passed: res.passed,
+        feedback: res.feedback,
       });
-      router.refresh();
-    } catch {
-      setExamError(
-        "Unable to reach the cloud database. Your selected traps and notes are preserved—please retry."
-      );
-      setExamRetryable(true);
     } finally {
       setExamSubmitting(false);
     }
   }
 
-  async function submitReliabilityLog(e?: FormEvent) {
+  async function handleSubmitReliabilityLog(e?: FormEvent) {
     e?.preventDefault();
     if (logSubmitting) return;
     setLogError(null);
@@ -204,81 +196,84 @@ export function CapstoneClient({
 
     setLogSubmitting(true);
     try {
-      const res = await fetch("/api/reliability-logs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectReference: projectReference.trim(),
-          disciplineSlug: discipline.slug,
-          aiToolUsed: aiToolUsed.trim(),
-          taskSummary: taskSummary.trim(),
-          dipSampleChecks: dipSampleChecks.trim(),
-          humanSignOffNotes: humanSignOffNotes.trim(),
-          confidenceRating,
-          clientRequestId: logRequestIdRef.current,
-        }),
+      const res = await saveReliabilityLog({
+        projectReference: projectReference.trim(),
+        disciplineSlug: discipline.slug,
+        aiToolUsed: aiToolUsed.trim(),
+        taskSummary: taskSummary.trim(),
+        dipSampleChecks: dipSampleChecks.trim(),
+        humanSignOffNotes: humanSignOffNotes.trim(),
+        confidenceRating,
+        clientRequestId: logRequestIdRef.current,
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (data.fieldErrors) setLogFieldErrors(data.fieldErrors);
-        setLogError(
-          data.error || "Could not save your reliability log right now. Please try again."
-        );
-        setLogRetryable(res.status >= 500 || Boolean(data.retryable));
+        if (res.fieldErrors) setLogFieldErrors(res.fieldErrors);
+        setLogError(res.error);
+        setLogRetryable(Boolean(res.retryable));
         return;
       }
 
-      setLogSavedCount((c) => c + (data.deduplicated ? 0 : 1));
       setLogSuccessBanner(
-        "Written Reliability Decision saved to your private cloud register. You can now review and issue your CPD Certificate in the AI Toolkit."
+        mode === "authenticated"
+          ? "Written Reliability Decision synced to your private cloud register. Open the AI Toolkit to issue your CPD Certificate."
+          : "Written Reliability Decision saved locally in this browser. Open the AI Toolkit to issue your CPD Certificate or enable optional Cloud Sync."
       );
       setProjectReference("");
       setTaskSummary("");
       setDipSampleChecks("");
       setHumanSignOffNotes("");
-      logRequestIdRef.current = makeRequestId();
-      router.refresh();
-    } catch {
-      setLogError(
-        "Unable to reach the cloud database. Everything you typed is still here—please retry."
-      );
-      setLogRetryable(true);
+      logRequestIdRef.current = generateClientUuid();
     } finally {
       setLogSubmitting(false);
     }
   }
 
+  const registerBadgeLabel =
+    mode === "authenticated"
+      ? `${reliabilityLogsCount} synced in cloud register`
+      : `${reliabilityLogsCount} saved in local register`;
+
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs">
+      {/* C-00: Capstone Header */}
+      <DrawingSheet
+        code={`C-00 · ${discipline.code} Capstone`}
+        rightTag="25 min exam + 5 min log"
+        ariaLabel="Practical Capstone overview"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="rounded bg-[#fbf1ec] px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-            Part 3 · Practical Capstone · {discipline.name}
+          <span className="border border-[var(--warn)] bg-[var(--warn-tint)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+            Part 3 · Practical capstone · {discipline.name}
           </span>
-          <span className="font-mono text-xs text-[#666056]">25 min exam + 5 min RICS log</span>
+          <span className="font-mono text-xs text-[var(--fg-3)]">
+            25 min exam + 5 min RICS log
+          </span>
         </div>
-        <h1 className="mt-2 font-display text-2xl font-semibold text-[#181715] sm:text-3xl">
-          {exam.title}
+        <h1 className="mt-3 font-display text-2xl font-bold text-[var(--fg)] sm:text-3xl">
+          {exam.title}.
         </h1>
-        <p className="mt-2.5 text-sm leading-relaxed text-[#504c45]">{exam.scenarioContext}</p>
+        <p className="mt-2.5 text-sm leading-relaxed text-[var(--fg-2)]">{exam.scenarioContext}</p>
         <div className="mt-4">
           <HumanSignOffNotice compact />
         </div>
-      </div>
+      </DrawingSheet>
 
-      {/* Step 1: Spot 3 Planted Traps Exam */}
-      <section className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ddd2] pb-4">
+      {/* C-01: Step 1 Spot 3 Planted Traps Exam */}
+      <DrawingSheet
+        code="C-01 · Spot 3 Traps"
+        rightTag={`${selectedIds.length} / 3 Flagged`}
+        ariaLabel="Spot 3 Planted Traps Exam"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] pb-4">
           <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-              Step 1 · Spot 3 Planted Traps
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+              Step 1 · Spot 3 planted traps
             </p>
-            <h2 className="mt-0.5 font-display text-xl font-semibold text-[#181715]">
+            <h2 className="mt-0.5 font-display text-xl font-bold text-[var(--fg)]">
               {exam.aiDraftHeader}
             </h2>
           </div>
-          <span className="rounded-md border border-[#ddd6c8] bg-[#f8f6f1] px-3 py-1 font-mono text-xs font-semibold tabular-nums text-[#181715]">
+          <span className="border border-[var(--rule-2)] bg-[var(--surface-2)] px-3 py-1 font-mono text-xs font-semibold tabular-nums text-[var(--fg)]">
             {selectedIds.length} / 3 traps flagged
           </span>
         </div>
@@ -286,25 +281,25 @@ export function CapstoneClient({
         {examResult ? (
           <div
             id="capstone-result-banner"
-            className={`mt-4 rounded-lg border p-4 text-sm ${
+            className={`mt-4 border border-l-2 p-4 text-sm ${
               examResult.passed
-                ? "border-[#bddbc9] bg-[#eef7f2] text-[#174f35]"
-                : "border-[#e6cba0] bg-[#fdf6e9] text-[#5c3305]"
+                ? "border-[var(--ok)] bg-[var(--ok-tint)]"
+                : "border-[var(--warn)] bg-[var(--warn-tint)]"
             }`}
           >
             <div className="flex items-start gap-2.5">
               {examResult.passed ? (
-                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#1e6b47]" />
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ok)]" />
               ) : (
-                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#8c4f08]" />
+                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warn)]" />
               )}
               <div>
-                <p className="font-semibold">
+                <p className="font-semibold text-[var(--fg)]">
                   {examResult.passed
-                    ? `Capstone Passed (3/3 planted traps identified for ${discipline.shortName})`
+                    ? `Capstone passed (3/3 planted traps identified for ${discipline.shortName}).`
                     : `You caught ${examResult.correctCount} of 3 planted traps — review the feedback below and re-submit.`}
                 </p>
-                <p className="mt-1 text-xs leading-relaxed">
+                <p className="mt-1 text-xs leading-relaxed text-[var(--fg-2)]">
                   {examResult.passed
                     ? "Complete Step 2 (Written Reliability Decision) below if you have not already logged one, then open your AI Toolkit to issue your CPD Practitioner Certificate."
                     : "Deselect any verified statement and flag all 3 genuine professional traps to pass."}
@@ -319,13 +314,13 @@ export function CapstoneClient({
             {examRetryable ? (
               <ServiceRetryBanner
                 message={examError}
-                onRetry={() => void submitCapstone()}
+                onRetry={() => void handleSubmitCapstone()}
                 retrying={examSubmitting}
               />
             ) : (
               <div
                 role="alert"
-                className="rounded-lg border border-[#e5b7b7] bg-[#fdf0f0] px-4 py-3 text-xs text-[#6d1818]"
+                className="border border-[var(--danger)] border-l-2 bg-[var(--danger-tint)] px-4 py-3 text-xs text-[var(--fg)]"
               >
                 {examError}
               </div>
@@ -340,10 +335,10 @@ export function CapstoneClient({
             return (
               <div
                 key={stmt.id}
-                className={`rounded-lg border p-4 transition ${
+                className={`border p-4 transition ${
                   isSelected
-                    ? "border-[#b84a27] bg-[#fbf1ec]/65"
-                    : "border-[#e3ddd2] bg-[#faf8f4] hover:border-[#cfc7b8]"
+                    ? "border-[var(--warn)] bg-[var(--warn-tint)]"
+                    : "border-[var(--rule)] bg-[var(--bg)] hover:border-[var(--rule-2)]"
                 }`}
               >
                 <label className="flex cursor-pointer items-start gap-3">
@@ -351,36 +346,36 @@ export function CapstoneClient({
                     type="checkbox"
                     checked={isSelected}
                     onChange={() => toggleStatement(stmt.id)}
-                    className="mt-1 h-4 w-4 shrink-0 accent-[#b84a27]"
+                    className="mt-1 h-4 w-4 shrink-0 accent-[var(--warn)]"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-[#181715]">
+                      <span className="font-mono text-xs font-semibold text-[var(--fg)]">
                         {stmt.clauseRef}
                       </span>
                       {fb ? (
                         <span
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          className={`inline-flex items-center gap-1 border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                             fb.isTrap
-                              ? "bg-[#fdf0f0] text-[#9f2525]"
-                              : "bg-[#eef7f2] text-[#1e6b47]"
+                              ? "border-[var(--danger)] bg-[var(--danger-tint)] text-[var(--danger)]"
+                              : "border-[var(--ok)] bg-[var(--ok-tint)] text-[var(--ok)]"
                           }`}
                         >
                           {fb.isTrap ? (
                             <>
-                              <XCircle className="h-3 w-3" /> Planted Trap
+                              <XCircle className="h-3 w-3" /> Planted trap
                             </>
                           ) : (
                             <>
-                              <CheckCircle2 className="h-3 w-3" /> Verified Statement
+                              <CheckCircle2 className="h-3 w-3" /> Verified statement
                             </>
                           )}
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-1.5 text-sm leading-relaxed text-[#2b2824]">{stmt.text}</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[var(--fg-2)]">{stmt.text}</p>
                     {fb ? (
-                      <p className="mt-2 rounded border border-[#e3ddd2] bg-white px-3 py-2 text-xs leading-relaxed text-[#47433c]">
+                      <p className="mt-2 border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2 text-xs leading-relaxed text-[var(--fg-2)]">
                         {fb.explanation}
                       </p>
                     ) : null}
@@ -392,76 +387,80 @@ export function CapstoneClient({
         </div>
 
         {examFieldErrors.selectedTrapIds ? (
-          <p className="mt-2 text-xs text-[#9f2525]">{examFieldErrors.selectedTrapIds}</p>
+          <p className="mt-2 text-xs text-[var(--danger)]">{examFieldErrors.selectedTrapIds}</p>
         ) : null}
 
         {/* Brief Reflection Input with Redaction Reminder */}
-        <div className="mt-6 space-y-3 border-t border-[#e3ddd2] pt-5">
+        <div className="mt-6 space-y-3 border-t border-[var(--rule)] pt-5">
           <ConfidentialityRedactionNotice compact />
           <div>
             <label
               htmlFor="capstone-reflection"
-              className="block text-xs font-semibold text-[#181715]"
+              className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
             >
-              Handover &amp; Verification Note (min. 15 characters — redacted terms only)
+              Handover &amp; verification note (min. 15 characters — redacted terms only)
             </label>
             <textarea
               id="capstone-reflection"
               rows={3}
               value={reflectionSummary}
               onChange={(e) => {
-                setReflectionSummary(e.target.value);
+                setDraftReflection(e.target.value);
                 setExamFieldErrors((p) => ({ ...p, reflectionSummary: "" }));
-                examRequestIdRef.current = makeRequestId();
+                examRequestIdRef.current = generateClientUuid();
               }}
               placeholder="Briefly explain what qualified sign-offs or deterministic tools you would use before handing this memo to the next discipline..."
-              className="mt-1.5 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] placeholder:text-[#9c9487] focus:border-[#b84a27] focus:outline-none"
+              className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
             />
             {examFieldErrors.reflectionSummary ? (
-              <p className="mt-1 text-xs text-[#9f2525]">{examFieldErrors.reflectionSummary}</p>
+              <p className="mt-1 text-xs text-[var(--danger)]">
+                {examFieldErrors.reflectionSummary}
+              </p>
             ) : null}
           </div>
 
           <button
             type="button"
             id="submit-capstone-btn"
-            onClick={() => void submitCapstone()}
+            onClick={() => void handleSubmitCapstone()}
             disabled={examSubmitting}
-            className="inline-flex items-center justify-center gap-2 rounded-md bg-[#b84a27] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#97391b] disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-5 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {examSubmitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Grading Capstone Exam...</span>
+                <span>Grading capstone exam...</span>
               </>
             ) : (
-              <span>
-                {examResult ? "Re-Submit Capstone Exam" : "Submit Capstone Exam"}
-              </span>
+              <span>{examResult ? "Re-submit capstone exam" : "Submit capstone exam"}</span>
             )}
           </button>
         </div>
-      </section>
+      </DrawingSheet>
 
-      {/* Step 2: Written Reliability Decision Form */}
-      <section className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ddd2] pb-4">
+      {/* C-02: Step 2 Written Reliability Decision Form */}
+      <DrawingSheet
+        code="C-02 · Reliability Decision"
+        rightTag="RICS Governance"
+        ariaLabel="Record Written Reliability Decision"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] pb-4">
           <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-              Step 2 · RICS Governance Requirement
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+              Step 2 · RICS governance requirement
             </p>
-            <h2 className="mt-0.5 font-display text-xl font-semibold text-[#181715]">
-              Record Your Written Reliability Decision
+            <h2 className="mt-0.5 font-display text-xl font-bold text-[var(--fg)]">
+              Record your written reliability decision.
             </h2>
           </div>
           <span
-            className={`rounded-md px-3 py-1 font-mono text-xs font-semibold ${
-              logSavedCount > 0
-                ? "border border-[#bddbc9] bg-[#eef7f2] text-[#1e6b47]"
-                : "border border-[#ddd6c8] bg-[#f8f6f1] text-[#504c45]"
+            className={`border px-3 py-1 font-mono text-xs font-semibold ${
+              reliabilityLogsCount > 0
+                ? "border-[var(--ok)] bg-[var(--ok-tint)] text-[var(--ok)]"
+                : "border-[var(--rule-2)] bg-[var(--surface-2)] text-[var(--fg-2)]"
             }`}
           >
-            {logSavedCount} saved in cloud register
+            {registerBadgeLabel}
           </span>
         </div>
 
@@ -470,11 +469,11 @@ export function CapstoneClient({
         </div>
 
         {logSuccessBanner ? (
-          <div className="mt-4 flex flex-col gap-3 rounded-lg border border-[#bddbc9] bg-[#eef7f2] p-4 text-xs text-[#174f35] sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-4 flex flex-col gap-3 border border-[var(--ok)] border-l-2 bg-[var(--ok-tint)] p-4 text-xs text-[var(--fg)] sm:flex-row sm:items-center sm:justify-between">
             <p className="font-medium leading-relaxed">{logSuccessBanner}</p>
             <Link
               href="/toolkit#certificates"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#1e6b47] px-3.5 py-2 font-semibold text-white hover:bg-[#175538]"
+              className="inline-flex shrink-0 items-center gap-1.5 border border-[var(--ok)] bg-[var(--bg)] px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--ok)] hover:bg-[var(--sel)]"
             >
               <Award className="h-3.5 w-3.5" />
               <span>Go to CPD Certificates</span>
@@ -487,13 +486,13 @@ export function CapstoneClient({
             {logRetryable ? (
               <ServiceRetryBanner
                 message={logError}
-                onRetry={() => void submitReliabilityLog()}
+                onRetry={() => void handleSubmitReliabilityLog()}
                 retrying={logSubmitting}
               />
             ) : (
               <div
                 role="alert"
-                className="rounded-lg border border-[#e5b7b7] bg-[#fdf0f0] px-4 py-3 text-xs text-[#6d1818]"
+                className="border border-[var(--danger)] border-l-2 bg-[var(--danger-tint)] px-4 py-3 text-xs text-[var(--fg)]"
               >
                 {logError}
               </div>
@@ -501,14 +500,14 @@ export function CapstoneClient({
           </div>
         ) : null}
 
-        <form onSubmit={submitReliabilityLog} noValidate className="mt-5 space-y-4">
+        <form onSubmit={handleSubmitReliabilityLog} noValidate className="mt-5 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="cap-log-ref"
-                className="block text-xs font-semibold text-[#181715]"
+                className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
               >
-                Redacted Project / Task Reference
+                Redacted project / task reference
               </label>
               <input
                 id="cap-log-ref"
@@ -517,22 +516,24 @@ export function CapstoneClient({
                 onChange={(e) => {
                   setProjectReference(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, projectReference: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
                 placeholder="e.g., [SITE-ALPHA] Pre-DA Controls Review"
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.projectReference ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.projectReference}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">
+                  {logFieldErrors.projectReference}
+                </p>
               ) : null}
             </div>
 
             <div>
               <label
                 htmlFor="cap-log-tool"
-                className="block text-xs font-semibold text-[#181715]"
+                className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
               >
-                Approved AI Tool Used
+                Approved AI tool used
               </label>
               <input
                 id="cap-log-tool"
@@ -541,19 +542,22 @@ export function CapstoneClient({
                 onChange={(e) => {
                   setAiToolUsed(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, aiToolUsed: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.aiToolUsed ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.aiToolUsed}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">{logFieldErrors.aiToolUsed}</p>
               ) : null}
             </div>
           </div>
 
           <div>
-            <label htmlFor="cap-log-task" className="block text-xs font-semibold text-[#181715]">
-              How AI Assisted the Task (redacted scope only)
+            <label
+              htmlFor="cap-log-task"
+              className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+            >
+              How AI assisted the task (redacted scope only)
             </label>
             <textarea
               id="cap-log-task"
@@ -562,19 +566,22 @@ export function CapstoneClient({
               onChange={(e) => {
                 setTaskSummary(e.target.value);
                 setLogFieldErrors((p) => ({ ...p, taskSummary: "" }));
-                logRequestIdRef.current = makeRequestId();
+                logRequestIdRef.current = generateClientUuid();
               }}
               placeholder="e.g., Extracted planning controls and flagged conditional height triggers from redacted LEP extract..."
-              className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+              className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
             />
             {logFieldErrors.taskSummary ? (
-              <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.taskSummary}</p>
+              <p className="mt-1 text-xs text-[var(--danger)]">{logFieldErrors.taskSummary}</p>
             ) : null}
           </div>
 
           <div>
-            <label htmlFor="cap-log-dip" className="block text-xs font-semibold text-[#181715]">
-              Dip-Sampling &amp; Independent Verification Completed
+            <label
+              htmlFor="cap-log-dip"
+              className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+            >
+              Dip-sampling &amp; independent verification completed
             </label>
             <textarea
               id="cap-log-dip"
@@ -583,13 +590,13 @@ export function CapstoneClient({
               onChange={(e) => {
                 setDipSampleChecks(e.target.value);
                 setLogFieldErrors((p) => ({ ...p, dipSampleChecks: "" }));
-                logRequestIdRef.current = makeRequestId();
+                logRequestIdRef.current = generateClientUuid();
               }}
               placeholder="e.g., Verified 100% of statutory agency submissions verbatim, cross-checked counts in Excel, and checked height clause on official portal..."
-              className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+              className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
             />
             {logFieldErrors.dipSampleChecks ? (
-              <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.dipSampleChecks}</p>
+              <p className="mt-1 text-xs text-[var(--danger)]">{logFieldErrors.dipSampleChecks}</p>
             ) : null}
           </div>
 
@@ -597,9 +604,9 @@ export function CapstoneClient({
             <div className="sm:col-span-2">
               <label
                 htmlFor="cap-log-signoff"
-                className="block text-xs font-semibold text-[#181715]"
+                className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
               >
-                Qualified Human Sign-Off Decision &amp; Limitations
+                Qualified human sign-off decision &amp; limitations
               </label>
               <input
                 id="cap-log-signoff"
@@ -608,22 +615,24 @@ export function CapstoneClient({
                 onChange={(e) => {
                   setHumanSignOffNotes(e.target.value);
                   setLogFieldErrors((p) => ({ ...p, humanSignOffNotes: "" }));
-                  logRequestIdRef.current = makeRequestId();
+                  logRequestIdRef.current = generateClientUuid();
                 }}
                 placeholder="e.g., Draft reliable for internal briefing after edits; formal DA sign-off by Principal Planner."
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
               />
               {logFieldErrors.humanSignOffNotes ? (
-                <p className="mt-1 text-xs text-[#9f2525]">{logFieldErrors.humanSignOffNotes}</p>
+                <p className="mt-1 text-xs text-[var(--danger)]">
+                  {logFieldErrors.humanSignOffNotes}
+                </p>
               ) : null}
             </div>
 
             <div>
               <label
                 htmlFor="cap-log-rating"
-                className="block text-xs font-semibold text-[#181715]"
+                className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
               >
-                Output Reliability Rating
+                Output reliability rating
               </label>
               <select
                 id="cap-log-rating"
@@ -631,7 +640,7 @@ export function CapstoneClient({
                 onChange={(e) =>
                   setConfidenceRating(e.target.value as "low" | "moderate" | "high")
                 }
-                className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+                className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
               >
                 <option value="high">High — Verified with edits</option>
                 <option value="moderate">Moderate — Needs specialist follow-up</option>
@@ -645,32 +654,32 @@ export function CapstoneClient({
               type="submit"
               id="capstone-save-log-btn"
               disabled={logSubmitting}
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-[#181715] px-5 py-2.5 text-sm font-semibold text-[#f8f6f1] transition hover:bg-[#b84a27] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-5 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {logSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Saving Reliability Log...</span>
+                  <span>Saving reliability log...</span>
                 </>
               ) : (
-                <span>Save Reliability Log</span>
+                <span>Save reliability log</span>
               )}
             </button>
 
             <Link
               href="/toolkit#certificates"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#b84a27] hover:underline"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.04em] text-[var(--warn)] hover:underline"
             >
               <Award className="h-4 w-4" />
               <span>
                 {eligibility.practitionerEligible
-                  ? "CPD Practitioner Certificate Unlocked → Issue Now"
-                  : "View CPD Certificate Unlock Status →"}
+                  ? "CPD Practitioner ready — Issue now"
+                  : "View CPD certificate status"}
               </span>
             </Link>
           </div>
         </form>
-      </section>
+      </DrawingSheet>
     </div>
   );
 }

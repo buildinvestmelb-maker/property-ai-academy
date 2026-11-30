@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return NextResponse.json({
     ok: true,
-    service: "property-ai-academy",
+    service: "academy-lab",
+    brand: "Academy.lab · Development Awareness. Lab",
     databaseConfigured: isDatabaseConfigured(),
     authSecretConfigured: isAuthSecretConfigured(),
   });

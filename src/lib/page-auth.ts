@@ -1,26 +1,74 @@
-import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { DatabaseUnavailableError } from "@/lib/db";
-import { getLearnerProgressSummary } from "@/lib/progress";
-import type { LearnerProgressSummary } from "@/data/types";
+import { isDatabaseConfigured } from "@/lib/db";
+import { getLearnerProgressSummary, getLearnerReliabilityLogs } from "@/lib/progress";
+import { buildDefaultGuestSummary } from "@/lib/progress-core";
+import type { LearnerProgressSummary, ReliabilityLogRecord } from "@/data/types";
 
-export type ProtectedPageResult =
-  | { ok: true; summary: LearnerProgressSummary }
-  | { ok: false; outageMessage: string };
+export type OptionalPageState =
+  | {
+      mode: "authenticated";
+      summary: LearnerProgressSummary;
+      logs: ReliabilityLogRecord[];
+      cloudConfigured: boolean;
+    }
+  | {
+      mode: "guest";
+      summary: LearnerProgressSummary;
+      logs: ReliabilityLogRecord[];
+      cloudConfigured: boolean;
+      cloudNotice?: string;
+    };
 
-export async function loadProtectedPage(nextPath: string): Promise<ProtectedPageResult> {
+/**
+ * Loads optional authenticated learner state without ever forcing a login redirect.
+ * If the visitor is signed out, or if DATABASE_URL is unconfigured / temporarily unreachable,
+ * returns guest mode cleanly so the full Academy.lab workspace works immediately with local persistence.
+ */
+export async function loadOptionalPageState(options?: {
+  includeLogs?: boolean;
+}): Promise<OptionalPageState> {
+  const cloudConfigured = isDatabaseConfigured();
+  const includeLogs = options?.includeLogs ?? false;
+
+  if (!cloudConfigured) {
+    return {
+      mode: "guest",
+      summary: buildDefaultGuestSummary(),
+      logs: [],
+      cloudConfigured: false,
+    };
+  }
+
   try {
     const user = await getCurrentUser();
     if (!user) {
-      redirect(`/?next=${encodeURIComponent(nextPath)}`);
+      return {
+        mode: "guest",
+        summary: buildDefaultGuestSummary(),
+        logs: [],
+        cloudConfigured: true,
+      };
     }
-    const summary = await getLearnerProgressSummary(user);
-    return { ok: true, summary };
-  } catch (error) {
-    if (error instanceof DatabaseUnavailableError) {
-      return { ok: false, outageMessage: error.message };
-    }
-    // Re-throw Next.js internal redirect errors untouched
-    throw error;
+
+    const [summary, logs] = await Promise.all([
+      getLearnerProgressSummary(user),
+      includeLogs ? getLearnerReliabilityLogs(user.id) : Promise.resolve([]),
+    ]);
+
+    return {
+      mode: "authenticated",
+      summary,
+      logs,
+      cloudConfigured: true,
+    };
+  } catch {
+    return {
+      mode: "guest",
+      summary: buildDefaultGuestSummary(),
+      logs: [],
+      cloudConfigured,
+      cloudNotice:
+        "Cloud sync is temporarily unavailable. Your workspace remains active with local browser storage.",
+    };
   }
 }
