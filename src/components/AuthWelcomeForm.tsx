@@ -2,26 +2,39 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Cloud, Loader2 } from "lucide-react";
 import { DISCIPLINES } from "@/data/disciplines";
 import { ServiceRetryBanner } from "@/components/GuardrailBanners";
 import type { DisciplineSlug } from "@/data/types";
 
 export function AuthWelcomeForm({
   initialMode = "register",
-  nextPath,
+  initialDiscipline = "town-planning",
+  initialName = "",
+  hasLocalGuestData = false,
+  cloudConfigured = true,
+  onSyncLocalProgress,
+  onAuthenticated,
 }: {
   initialMode?: "register" | "login";
-  nextPath?: string;
+  initialDiscipline?: DisciplineSlug;
+  initialName?: string;
+  hasLocalGuestData?: boolean;
+  cloudConfigured?: boolean;
+  onSyncLocalProgress?: () => Promise<{ ok: boolean; error?: string; syncedAny?: boolean }>;
+  onAuthenticated?: () => void;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"register" | "login">(initialMode);
-  const [fullName, setFullName] = useState("");
+  const [fullName, setFullName] = useState(
+    initialName && initialName !== "Learner" ? initialName : ""
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [primaryDiscipline, setPrimaryDiscipline] = useState<DisciplineSlug>("town-planning");
+  const [primaryDiscipline, setPrimaryDiscipline] = useState<DisciplineSlug>(initialDiscipline);
 
   const [submitting, setSubmitting] = useState(false);
+  const [syncPendingRetry, setSyncPendingRetry] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [retryable, setRetryable] = useState(false);
@@ -56,8 +69,42 @@ export function AuthWelcomeForm({
     return Object.keys(errors).length === 0;
   }
 
+  async function runSyncAfterAuth() {
+    if (!onSyncLocalProgress) {
+      onAuthenticated?.();
+      router.refresh();
+      return;
+    }
+
+    setSubmitting(true);
+    setFormError(null);
+    setRetryable(false);
+    try {
+      const syncRes = await onSyncLocalProgress();
+      if (!syncRes.ok) {
+        setSyncPendingRetry(true);
+        setFormError(
+          syncRes.error ||
+            "Signed in, but syncing local browser progress failed. Your local work is preserved—please retry."
+        );
+        setRetryable(true);
+        return;
+      }
+      setSyncPendingRetry(false);
+      onAuthenticated?.();
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function submitAuth() {
     if (submitting) return;
+    if (syncPendingRetry) {
+      await runSyncAfterAuth();
+      return;
+    }
+
     setFormError(null);
     setRetryable(false);
 
@@ -99,11 +146,20 @@ export function AuthWelcomeForm({
         return;
       }
 
-      const safeNext =
-        nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
-          ? nextPath
-          : data.nextUrl || "/diagnostic";
-      router.push(safeNext);
+      if (onSyncLocalProgress) {
+        const syncRes = await onSyncLocalProgress();
+        if (!syncRes.ok) {
+          setSyncPendingRetry(true);
+          setFormError(
+            syncRes.error ||
+              "Signed in, but syncing local browser progress failed. Your local work is preserved—please retry."
+          );
+          setRetryable(true);
+          return;
+        }
+      }
+
+      onAuthenticated?.();
       router.refresh();
     } catch {
       setFormError(
@@ -121,22 +177,39 @@ export function AuthWelcomeForm({
   }
 
   return (
-    <div className="rounded-xl border border-[#ddd6c8] bg-white p-6 shadow-sm sm:p-7">
-      <div className="flex rounded-lg border border-[#e3ddd2] bg-[#f8f6f1] p-1">
+    <div className="space-y-4">
+      {!cloudConfigured ? (
+        <div
+          role="status"
+          className="border border-[var(--warn)] border-l-2 bg-[var(--warn-tint)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--fg-2)]"
+        >
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+            Local browser storage active
+          </p>
+          <p className="mt-1">
+            Cloud database storage is not yet configured on this deployment. You can continue using
+            every lab, sample pack, reliability log, and printable CPD certificate locally in this
+            browser without signing in.
+          </p>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 border border-[var(--rule-2)] bg-[var(--surface-2)]">
         <button
           type="button"
           onClick={() => {
             setMode("register");
             setFieldErrors({});
             setFormError(null);
+            setSyncPendingRetry(false);
           }}
-          className={`flex-1 rounded-md px-3 py-2 text-xs font-semibold transition ${
+          className={`cursor-pointer px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.05em] transition ${
             mode === "register"
-              ? "bg-[#181715] text-[#f8f6f1] shadow-2xs"
-              : "text-[#504c45] hover:text-[#181715]"
+              ? "bg-[var(--fg)] text-[var(--bg)]"
+              : "text-[var(--fg-3)] hover:text-[var(--fg)]"
           }`}
         >
-          Create Free Account
+          Create account
         </button>
         <button
           type="button"
@@ -144,25 +217,36 @@ export function AuthWelcomeForm({
             setMode("login");
             setFieldErrors({});
             setFormError(null);
+            setSyncPendingRetry(false);
           }}
-          className={`flex-1 rounded-md px-3 py-2 text-xs font-semibold transition ${
+          className={`cursor-pointer border-l border-[var(--rule-2)] px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.05em] transition ${
             mode === "login"
-              ? "bg-[#181715] text-[#f8f6f1] shadow-2xs"
-              : "text-[#504c45] hover:text-[#181715]"
+              ? "bg-[var(--fg)] text-[var(--bg)]"
+              : "text-[var(--fg-3)] hover:text-[var(--fg)]"
           }`}
         >
-          Sign In
+          Sign in
         </button>
       </div>
 
-      <p className="mt-4 text-xs leading-relaxed text-[#504c45]">
+      <p className="text-xs leading-relaxed text-[var(--fg-2)]">
         {mode === "register"
-          ? "Free enrolment with cloud progress sync, saved RICS reliability logs, and role-tagged CPD certificates. Zero AI API keys required."
-          : "Sign back in to continue your pathway, review saved reliability logs, or print your CPD certificates."}
+          ? "Optional free account for cross-device cloud sync across Academy.lab. Your progress, Written Reliability Decisions, and CPD certificates remain private to your account."
+          : "Sign in to sync your private Academy.lab progress, reliability logs, and CPD certificates across desktop and mobile."}
       </p>
 
+      {hasLocalGuestData ? (
+        <div className="flex items-start gap-2 border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--fg-2)]">
+          <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warn)]" aria-hidden="true" />
+          <span>
+            Existing browser progress will merge automatically into your private cloud account on
+            sign-in without creating duplicates.
+          </span>
+        </div>
+      ) : null}
+
       {formError ? (
-        <div className="mt-4">
+        <div>
           {retryable ? (
             <ServiceRetryBanner
               message={formError}
@@ -172,7 +256,7 @@ export function AuthWelcomeForm({
           ) : (
             <div
               role="alert"
-              className="rounded-lg border border-[#e5b7b7] bg-[#fdf0f0] px-3.5 py-2.5 text-xs text-[#6d1818]"
+              className="border border-[var(--danger)] border-l-2 bg-[var(--danger-tint)] px-3.5 py-2.5 text-xs text-[var(--fg)]"
             >
               {formError}
             </div>
@@ -180,14 +264,14 @@ export function AuthWelcomeForm({
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {mode === "register" ? (
           <div>
             <label
               htmlFor="auth-full-name"
-              className="block text-xs font-semibold text-[#181715]"
+              className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
             >
-              Full Name (appears on your CPD Certificate)
+              Full name (printed on CPD certificates)
             </label>
             <input
               id="auth-full-name"
@@ -200,17 +284,20 @@ export function AuthWelcomeForm({
                 if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: "" }));
               }}
               placeholder="e.g., Jordan Patel"
-              className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] placeholder:text-[#9c9487] focus:border-[#b84a27] focus:outline-none"
+              className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
             />
             {fieldErrors.fullName ? (
-              <p className="mt-1 text-xs text-[#9f2525]">{fieldErrors.fullName}</p>
+              <p className="mt-1 text-xs text-[var(--danger)]">{fieldErrors.fullName}</p>
             ) : null}
           </div>
         ) : null}
 
         <div>
-          <label htmlFor="auth-email" className="block text-xs font-semibold text-[#181715]">
-            Email Address
+          <label
+            htmlFor="auth-email"
+            className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
+          >
+            Email address
           </label>
           <input
             id="auth-email"
@@ -223,17 +310,17 @@ export function AuthWelcomeForm({
               if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: "" }));
             }}
             placeholder="name@company.com.au"
-            className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] placeholder:text-[#9c9487] focus:border-[#b84a27] focus:outline-none"
+            className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
           />
           {fieldErrors.email ? (
-            <p className="mt-1 text-xs text-[#9f2525]">{fieldErrors.email}</p>
+            <p className="mt-1 text-xs text-[var(--danger)]">{fieldErrors.email}</p>
           ) : null}
         </div>
 
         <div>
           <label
             htmlFor="auth-password"
-            className="block text-xs font-semibold text-[#181715]"
+            className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
           >
             Password
           </label>
@@ -248,10 +335,10 @@ export function AuthWelcomeForm({
               if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: "" }));
             }}
             placeholder={mode === "register" ? "Minimum 8 characters" : "Enter your password"}
-            className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] placeholder:text-[#9c9487] focus:border-[#b84a27] focus:outline-none"
+            className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] placeholder:text-[var(--fg-3)] focus:border-[var(--warn)] focus:outline-none"
           />
           {fieldErrors.password ? (
-            <p className="mt-1 text-xs text-[#9f2525]">{fieldErrors.password}</p>
+            <p className="mt-1 text-xs text-[var(--danger)]">{fieldErrors.password}</p>
           ) : null}
         </div>
 
@@ -259,16 +346,16 @@ export function AuthWelcomeForm({
           <div>
             <label
               htmlFor="auth-discipline"
-              className="block text-xs font-semibold text-[#181715]"
+              className="block font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg-3)]"
             >
-              Primary Built-Environment Discipline (switchable anytime)
+              Primary specialist field
             </label>
             <select
               id="auth-discipline"
               name="primaryDiscipline"
               value={primaryDiscipline}
               onChange={(e) => setPrimaryDiscipline(e.target.value as DisciplineSlug)}
-              className="mt-1 w-full rounded-md border border-[#cfc7b8] bg-white px-3 py-2 text-sm text-[#181715] focus:border-[#b84a27] focus:outline-none"
+              className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)] focus:border-[var(--warn)] focus:outline-none"
             >
               {DISCIPLINES.map((d) => (
                 <option key={d.slug} value={d.slug}>
@@ -283,19 +370,27 @@ export function AuthWelcomeForm({
           type="submit"
           id="auth-submit-button"
           disabled={submitting}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#b84a27] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#97391b] disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {submitting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{mode === "register" ? "Creating Account..." : "Signing In..."}</span>
+              <span>
+                {syncPendingRetry
+                  ? "Syncing local progress..."
+                  : mode === "register"
+                    ? "Creating account..."
+                    : "Signing in..."}
+              </span>
             </>
           ) : (
             <>
               <span>
-                {mode === "register"
-                  ? "Start 5-Question Placement Check"
-                  : "Sign In to Academy"}
+                {syncPendingRetry
+                  ? "Retry cloud sync"
+                  : mode === "register"
+                    ? "Create account & enable sync"
+                    : "Sign in & sync progress"}
               </span>
               <ArrowRight className="h-4 w-4" />
             </>

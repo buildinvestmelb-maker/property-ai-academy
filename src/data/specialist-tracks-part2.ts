@@ -439,7 +439,7 @@ OUTPUT FORMAT:
         "Messy raw site-walk dictation covering bathroom waterproofing membrane tears, unsealed fire collars in riser shaft, loose balcony balustrade fixings, plasterboard scuffs, and joinery alignment.",
       redactionNote: "Project anonymised as [BUILD-EAST-L3L4]; zero worker personal names.",
       preview: `# Raw Site-Walk Dictation — [BUILD-EAST-L3L4] — 19 Mar 2026
-- Apt 302 main ensuite: waterproofer membrane torn near floor waste puddle flange, tiler scheduled tomorrow morning — HOLD TILING until patched & flood-tested!
+- Apt 302 main ensuite: waterproofer membrane torn near floor waste puddle flange, tiler scheduled tomorrow morning — HOLD TILING until patched & flood-tested.
 - L3 corridor electrical riser shaft: 3 x 100mm PVC hydraulic pipes penetrating fire-rated slab have NO fire collars installed yet; plasterer already framing ceiling grid nearby.
 - Apt 305 balcony: glass balustrade spigot bolts #2 and #3 spinning loose in hob — immediate fall-edge exclusion zone taped off, structural/balustrade subbie must inspect before scaffold drops.
 - Apt 401 living room: minor plasterboard scuff on east wall near skirting, painter touch-up needed before handover.

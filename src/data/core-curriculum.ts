@@ -767,7 +767,7 @@ export const PART_1_LESSONS: Lesson[] = [
         heading: "What a Written Reliability Decision looks like in practice",
         paragraphs: [
           "The mandatory March 2026 RICS Responsible Use of AI professional standard expects practitioners to assess and record whether an AI output is reliable enough for the purpose whenever AI materially informs professional advice, valuations, cost reports, or statutory submissions.",
-          "This does not mean writing a ten-page essay. A strong **Written Reliability Decision** takes two minutes and records five concrete facts in your project file (and in your Personal Reliability Register on Screen 4):",
+          "This does not mean writing a ten-page essay. A strong **Written Reliability Decision** takes two minutes and records five concrete facts in your project file (and in your Personal Reliability Register in the AI Toolkit):",
         ],
         bullets: [
           "1. Redacted Project / Task Reference (never personal or confidential identifiers)",

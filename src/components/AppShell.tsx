@@ -1,35 +1,63 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Award,
   BookOpen,
   CheckCircle2,
+  Cloud,
   Compass,
   FolderKanban,
   LayoutDashboard,
   LogOut,
   Menu,
   ShieldCheck,
-  Sparkles,
   X,
 } from "lucide-react";
 import { DISCIPLINES, getDisciplineInfo } from "@/data/disciplines";
 import { MODULE_0_LESSONS, PART_1_LESSONS } from "@/data/core-curriculum";
 import { getLabsForDiscipline } from "@/data/curriculum";
 import { PART_3_HANDOVER_LESSON, PART_4_LESSONS } from "@/data/part3-and-part4";
-import type { DisciplineSlug, LearnerProgressSummary } from "@/data/types";
+import { AcademyServerBridge, useAcademyState } from "@/components/AcademyStateProvider";
+import { AuthWelcomeForm } from "@/components/AuthWelcomeForm";
+import { BrandMark } from "@/components/BrandMark";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import type { OptionalPageState } from "@/lib/page-auth";
+import type { DisciplineSlug } from "@/data/types";
 
 interface AppShellProps {
-  summary: LearnerProgressSummary;
+  initialState: OptionalPageState;
   children: ReactNode;
 }
 
-export function AppShell({ summary, children }: AppShellProps) {
+export function AppShell({ initialState, children }: AppShellProps) {
+  return (
+    <AcademyServerBridge initialState={initialState}>
+      <AppShellInner>{children}</AppShellInner>
+    </AcademyServerBridge>
+  );
+}
+
+function AppShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const {
+    mode,
+    summary,
+    cloudConfigured,
+    cloudNotice,
+    hasLocalGuestData,
+    authModalOpen,
+    authModalInitialMode,
+    openAuthModal,
+    closeAuthModal,
+    setDiscipline,
+    syncGuestProgressToCloud,
+    signOut,
+  } = useAcademyState();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [switchingDiscipline, setSwitchingDiscipline] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
@@ -42,34 +70,35 @@ export function AppShell({ summary, children }: AppShellProps) {
   const fastTracked = summary.diagnostic?.recommendedPathway === "level_2";
   const capstonePassed = Boolean(summary.capstones[activeDiscipline]?.passed);
 
+  useEffect(() => {
+    if (!authModalOpen && !mobileOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        if (authModalOpen) closeAuthModal();
+        if (mobileOpen) setMobileOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authModalOpen, mobileOpen, closeAuthModal]);
+
   async function handleDisciplineChange(nextSlug: DisciplineSlug) {
     if (nextSlug === activeDiscipline || switchingDiscipline) return;
     setSwitchingDiscipline(true);
     setSwitchError(null);
     try {
-      const res = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ primaryDiscipline: nextSlug }),
-      });
-      const data = await res.json().catch(() => ({}));
+      const res = await setDiscipline(nextSlug);
       if (!res.ok) {
-        setSwitchError(
-          data.error || "Could not switch your discipline right now. Please try again."
-        );
+        setSwitchError(res.error || "Could not switch your discipline right now. Please try again.");
         return;
       }
-      // If learner is currently viewing another track's Part 2 lab, route cleanly to Lab 1 of the newly selected track
       if (pathname.startsWith("/learn/p2-")) {
         const nextTrackFirstLab = getLabsForDiscipline(nextSlug)[0];
         if (nextTrackFirstLab) {
           router.push(`/learn/${nextTrackFirstLab.slug}`);
         }
       }
-      router.refresh();
       setMobileOpen(false);
-    } catch {
-      setSwitchError("Connection interrupted while switching discipline. Please retry.");
     } finally {
       setSwitchingDiscipline(false);
     }
@@ -79,59 +108,71 @@ export function AppShell({ summary, children }: AppShellProps) {
     if (signingOut) return;
     setSigningOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/");
-      router.refresh();
+      await signOut();
+      setMobileOpen(false);
     } finally {
       setSigningOut(false);
     }
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-[#f3efe6] text-[#181715]">
+    <div className="flex h-full flex-col bg-[var(--bg-2)] text-[var(--fg)]">
       {/* Brand Header */}
-      <div className="flex items-center justify-between border-b border-[#e3ddd2] px-4 py-4">
-        <Link
-          href="/dashboard"
-          className="group flex items-center gap-2.5"
-          onClick={() => setMobileOpen(false)}
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-[#181715] font-mono text-xs font-bold tracking-tight text-[#f8f6f1]">
-            PA
-          </span>
-          <div className="leading-tight">
-            <span className="block font-display text-base font-semibold text-[#181715]">
-              Property AI Academy
-            </span>
-            <span className="block font-mono text-[10px] uppercase tracking-wider text-[#746e64]">
-              RICS 2026 Aligned
-            </span>
+      <div className="flex items-start justify-between gap-2 border-b border-[var(--rule)] px-4 py-4">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <Link
+            href="/"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Academy.lab workspace home"
+            className="mt-0.5 shrink-0 text-[var(--fg)] transition hover:opacity-80"
+          >
+            <BrandMark className="h-6 w-6" />
+          </Link>
+          <div className="min-w-0 leading-tight">
+            <Link
+              href="/"
+              onClick={() => setMobileOpen(false)}
+              className="block font-display text-base font-bold tracking-[-0.02em] text-[var(--fg)]"
+            >
+              Academy.lab
+            </Link>
+            <a
+              href="https://development-awareness-website.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-0.5 block truncate font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--fg-3)] transition hover:text-[var(--fg)]"
+            >
+              Development Awareness. Lab
+            </a>
           </div>
-        </Link>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          aria-label="Close navigation menu"
-          className="rounded-md p-1.5 text-[#504c45] hover:bg-[#e7e1d5] lg:hidden"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ThemeToggle className="hidden lg:inline-grid" />
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+            className="grid h-9 w-9 cursor-pointer place-items-center border border-[var(--rule-2)] text-[var(--fg-2)] hover:border-[var(--fg)] hover:text-[var(--fg)] lg:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Discipline Role Switcher */}
-      <div className="border-b border-[#e3ddd2] bg-[#ede8dd] px-4 py-3.5">
+      <div className="border-b border-[var(--rule)] bg-[var(--surface-2)] px-4 py-3.5">
         <label
           htmlFor="sidebar-discipline-switcher"
-          className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[#666056]"
+          className="block font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--fg-3)]"
         >
-          Active Specialist Field
+          Active specialist field
         </label>
         <select
           id="sidebar-discipline-switcher"
           value={activeDiscipline}
           disabled={switchingDiscipline}
-          onChange={(e) => handleDisciplineChange(e.target.value as DisciplineSlug)}
-          className="mt-1.5 w-full rounded-md border border-[#cfc7b8] bg-white px-2.5 py-2 text-xs font-medium text-[#181715] shadow-2xs transition focus:border-[#b84a27] focus:outline-none disabled:opacity-60"
+          onChange={(e) => void handleDisciplineChange(e.target.value as DisciplineSlug)}
+          className="mt-1.5 w-full border border-[var(--rule-2)] bg-[var(--bg)] px-2.5 py-2 text-xs font-medium text-[var(--fg)] transition focus:border-[var(--warn)] focus:outline-none disabled:opacity-60"
         >
           {DISCIPLINES.map((d) => (
             <option key={d.slug} value={d.slug}>
@@ -140,24 +181,30 @@ export function AppShell({ summary, children }: AppShellProps) {
           ))}
         </select>
         {switchError ? (
-          <p className="mt-1.5 text-xs text-[#9f2525]">{switchError}</p>
+          <p className="mt-1.5 text-xs text-[var(--danger)]">{switchError}</p>
         ) : (
-          <p className="mt-1.5 text-[11px] leading-snug text-[#666056]">
+          <p className="mt-1.5 text-[11px] leading-snug text-[var(--fg-3)]">
             Part 2 &amp; Capstone filter to{" "}
-            <strong className="font-medium text-[#181715]">{activeDisciplineInfo.shortName}</strong>.
+            <strong className="font-medium text-[var(--fg)]">
+              {activeDisciplineInfo.shortName}
+            </strong>
+            .
           </p>
         )}
       </div>
 
       {/* Navigation Scroll List */}
-      <nav aria-label="Academy curriculum navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav
+        aria-label="Academy curriculum navigation"
+        className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+      >
         {/* Main Views */}
         <div className="space-y-1">
           <NavItem
-            href="/dashboard"
-            active={pathname === "/dashboard"}
+            href="/"
+            active={pathname === "/" || pathname === "/dashboard"}
             icon={<LayoutDashboard className="h-4 w-4" />}
-            label="Learner Dashboard"
+            label="Academy workspace"
             onNavigate={() => setMobileOpen(false)}
           />
           <NavItem
@@ -185,11 +232,11 @@ export function AppShell({ summary, children }: AppShellProps) {
         {/* Module 0 */}
         <div>
           <div className="mb-1.5 flex items-center justify-between px-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#666056]">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--fg-3)]">
               Module 0 · AI Basics
             </span>
-            <span className="font-mono text-[10px] text-[#746e64]">
-              {fastTracked ? "Optional review" : "30 min"}
+            <span className="font-mono text-[10px] text-[var(--fg-3)]">
+              {fastTracked ? "Optional" : "30 min"}
             </span>
           </div>
           <div className="space-y-0.5">
@@ -210,10 +257,10 @@ export function AppShell({ summary, children }: AppShellProps) {
         {/* Part 1 */}
         <div>
           <div className="mb-1.5 flex items-center justify-between px-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#666056]">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--fg-3)]">
               Part 1 · Industry Core
             </span>
-            <span className="font-mono text-[10px] text-[#746e64]">60 min</span>
+            <span className="font-mono text-[10px] text-[var(--fg-3)]">60 min</span>
           </div>
           <div className="space-y-0.5">
             {PART_1_LESSONS.map((lesson) => (
@@ -233,10 +280,10 @@ export function AppShell({ summary, children }: AppShellProps) {
         {/* Part 2 — Active Specialist Discipline Track */}
         <div>
           <div className="mb-1.5 flex items-center justify-between px-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#b84a27]">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
               Part 2 · {activeDisciplineInfo.shortName}
             </span>
-            <span className="font-mono text-[10px] text-[#746e64]">135 min</span>
+            <span className="font-mono text-[10px] text-[var(--fg-3)]">135 min</span>
           </div>
           <div className="space-y-0.5">
             {activeLabs.map((lab) => (
@@ -258,10 +305,10 @@ export function AppShell({ summary, children }: AppShellProps) {
         {/* Part 3 — Handover & Capstone */}
         <div>
           <div className="mb-1.5 flex items-center justify-between px-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#666056]">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--fg-3)]">
               Part 3 · Capstone &amp; CPD
             </span>
-            <span className="font-mono text-[10px] text-[#746e64]">45 min</span>
+            <span className="font-mono text-[10px] text-[var(--fg-3)]">45 min</span>
           </div>
           <div className="space-y-0.5">
             <LessonNavLink
@@ -277,7 +324,7 @@ export function AppShell({ summary, children }: AppShellProps) {
               active={pathname === "/capstone"}
               icon={
                 capstonePassed ? (
-                  <CheckCircle2 className="h-4 w-4 text-[#1e6b47]" />
+                  <CheckCircle2 className="h-4 w-4 text-[var(--ok)]" />
                 ) : (
                   <ShieldCheck className="h-4 w-4" />
                 )
@@ -292,10 +339,10 @@ export function AppShell({ summary, children }: AppShellProps) {
         {/* Part 4 — Practice Champion Mastery */}
         <div>
           <div className="mb-1.5 flex items-center justify-between px-2">
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#666056]">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--fg-3)]">
               Part 4 · Practice Champion
             </span>
-            <span className="font-mono text-[10px] text-[#746e64]">90 min</span>
+            <span className="font-mono text-[10px] text-[var(--fg-3)]">90 min</span>
           </div>
           <div className="space-y-0.5">
             {PART_4_LESSONS.map((mod) => (
@@ -315,72 +362,110 @@ export function AppShell({ summary, children }: AppShellProps) {
         </div>
       </nav>
 
-      {/* Account Footer */}
-      <div className="border-t border-[#e3ddd2] bg-[#ede8dd] px-4 py-3">
+      {/* Storage & Optional Cloud Sync Footer */}
+      <div className="border-t border-[var(--rule)] bg-[var(--surface-2)] px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-[#181715]">
+            <p className="truncate text-xs font-semibold text-[var(--fg)]">
               {summary.user.fullName}
             </p>
-            <p className="truncate font-mono text-[11px] text-[#666056]">
-              {summary.activePathwayLabel}
+            <p className="mt-0.5 flex items-center gap-1.5 truncate font-mono text-[10px] uppercase tracking-[0.04em] text-[var(--fg-3)]">
+              <span
+                className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                  mode === "authenticated" ? "bg-[var(--ok)]" : "bg-[var(--warn)]"
+                }`}
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {mode === "authenticated" ? "Cloud sync active" : "Local browser storage"}
+              </span>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            disabled={signingOut}
-            aria-label="Sign out"
-            className="inline-flex items-center gap-1 rounded-md border border-[#cfc7b8] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4e4a43] transition hover:border-[#181715] hover:text-[#181715] disabled:opacity-50"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Sign out</span>
-          </button>
+          {mode === "authenticated" ? (
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              disabled={signingOut}
+              aria-label="Sign out"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 border border-[var(--rule-2)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-2)] transition hover:border-[var(--fg)] hover:text-[var(--fg)] disabled:opacity-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                openAuthModal("login");
+              }}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 border border-[var(--rule-2)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg)] transition hover:border-[var(--warn)] hover:text-[var(--warn)]"
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              <span>Cloud Sync</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#f8f6f1] lg:flex">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)] lg:flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:border focus:border-[var(--fg)] focus:bg-[var(--fg)] focus:px-3 focus:py-2 focus:font-mono focus:text-xs focus:text-[var(--bg)]"
+      >
+        Skip to content
+      </a>
+
       {/* Desktop Persistent Sidebar */}
-      <aside className="no-print hidden w-76 shrink-0 border-r border-[#e3ddd2] lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="no-print hidden w-76 shrink-0 border-r border-[var(--rule)] lg:sticky lg:top-0 lg:block lg:h-screen">
         {sidebarContent}
       </aside>
 
       {/* Mobile Top Bar */}
-      <div className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-[#e3ddd2] bg-[#f8f6f1]/95 px-4 py-3 backdrop-blur lg:hidden">
+      <div className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[var(--rule)] bg-[var(--panel)] px-3 py-2.5 backdrop-blur-md lg:hidden">
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
           aria-label="Open curriculum navigation"
-          className="inline-flex items-center gap-2 rounded-md border border-[#cfc7b8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#181715]"
+          className="inline-flex cursor-pointer items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg-2)] px-2.5 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-[var(--fg)]"
         >
           <Menu className="h-4 w-4" />
-          <span>Curriculum</span>
+          <span>Menu</span>
         </button>
-        <Link href="/dashboard" className="font-display text-base font-semibold text-[#181715]">
-          Property AI Academy
-        </Link>
+
         <Link
-          href="/toolkit"
-          aria-label="Personal AI Toolkit and Certificates"
-          className="inline-flex items-center gap-1 rounded-md bg-[#fbf1ec] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#b84a27]"
+          href="/"
+          className="inline-flex min-w-0 items-center gap-2 font-display text-sm font-bold tracking-[-0.02em] text-[var(--fg)]"
         >
-          <Award className="h-3.5 w-3.5" />
-          <span className="tabular-nums">{summary.completionPercent}%</span>
+          <BrandMark className="h-5 w-5 shrink-0 text-[var(--fg)]" />
+          <span className="truncate">Academy.lab</span>
         </Link>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ThemeToggle />
+          <Link
+            href="/toolkit"
+            aria-label="AI Toolkit and CPD progress"
+            className="inline-flex items-center gap-1 border border-[var(--rule-2)] bg-[var(--bg-2)] px-2 py-1.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--warn)]"
+          >
+            <Award className="h-3.5 w-3.5" />
+            <span>{summary.completionPercent}%</span>
+          </Link>
+        </div>
       </div>
 
       {/* Mobile Drawer Overlay */}
       {mobileOpen ? (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-[#181715]/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-black/65"
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative z-10 h-full w-80 max-w-[86vw] shadow-xl">
+          <div className="relative z-10 h-full w-80 max-w-[88vw] border-r border-[var(--rule-2)]">
             {sidebarContent}
           </div>
         </div>
@@ -388,44 +473,130 @@ export function AppShell({ summary, children }: AppShellProps) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Desktop Status Ribbon */}
-        <header className="no-print hidden items-center justify-between border-b border-[#e3ddd2] bg-[#f8f6f1]/95 px-8 py-3 lg:flex">
-          <div className="flex items-center gap-3 text-xs text-[#504c45]">
-            <span className="inline-flex items-center gap-1.5 font-mono font-medium text-[#181715]">
-              <BookOpen className="h-3.5 w-3.5 text-[#b84a27]" />
+        {/* Desktop Utility Bar */}
+        <header className="no-print hidden items-center justify-between gap-4 border-b border-[var(--rule)] bg-[var(--bg)] px-8 py-3 lg:flex">
+          <div className="flex min-w-0 items-center gap-3 text-xs text-[var(--fg-2)]">
+            <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.05em] text-[var(--fg)]">
+              <BookOpen className="h-3.5 w-3.5 text-[var(--warn)]" aria-hidden="true" />
               {summary.activePathwayLabel} · {summary.activePathwayHours}
             </span>
-            <span className="text-[#cfc7b8]">|</span>
-            <span>
-              Track: <strong className="font-medium text-[#181715]">{activeDisciplineInfo.name}</strong>
+            <span className="text-[var(--rule-2)]">/</span>
+            <span className="truncate">
+              Track:{" "}
+              <strong className="font-medium text-[var(--fg)]">
+                {activeDisciplineInfo.name}
+              </strong>
             </span>
           </div>
-          <div className="flex items-center gap-4">
+
+          <div className="flex shrink-0 items-center gap-3">
             <div className="flex items-center gap-2">
-              <div className="h-2 w-28 overflow-hidden rounded-full bg-[#e3ddd2]">
+              <div className="h-1.5 w-24 overflow-hidden bg-[var(--rule)]">
                 <div
-                  className="h-full rounded-full bg-[#b84a27] transition-all"
+                  className="h-full bg-[var(--warn)] transition-all"
                   style={{ width: `${summary.completionPercent}%` }}
                 />
               </div>
-              <span className="font-mono text-xs font-semibold tabular-nums text-[#181715]">
+              <span className="font-mono text-xs font-semibold tabular-nums text-[var(--fg)]">
                 {summary.completionPercent}%
               </span>
             </div>
+
+            {mode === "authenticated" ? (
+              <span className="inline-flex items-center gap-1.5 border border-[var(--rule)] bg-[var(--bg-2)] px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--ok)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" aria-hidden="true" />
+                <span>Synced</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                id="header-cloud-sync-btn"
+                onClick={() => openAuthModal("register")}
+                className="inline-flex cursor-pointer items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg-2)] px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg-2)] transition hover:border-[var(--fg)] hover:text-[var(--fg)]"
+              >
+                <Cloud className="h-3.5 w-3.5 text-[var(--warn)]" aria-hidden="true" />
+                <span>Cloud Sync / Sign In</span>
+              </button>
+            )}
+
             <Link
               href="/toolkit"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc7b8] bg-white px-3 py-1.5 text-xs font-medium text-[#181715] transition hover:border-[#b84a27] hover:text-[#b84a27]"
+              className="inline-flex items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg-2)] px-3 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.05em] text-[var(--fg)] transition hover:border-[var(--warn)] hover:text-[var(--warn)]"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#b84a27]" />
+              <Award className="h-3.5 w-3.5 text-[var(--warn)]" aria-hidden="true" />
               <span>Toolkit &amp; CPD</span>
             </Link>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8"
+        >
+          {cloudNotice ? (
+            <div
+              role="status"
+              className="no-print mb-5 border border-[var(--warn)] border-l-2 bg-[var(--warn-tint)] px-4 py-2.5 text-xs text-[var(--fg-2)]"
+            >
+              {cloudNotice}
+            </div>
+          ) : null}
           {children}
         </main>
       </div>
+
+      {/* Optional Cloud Sync / Sign-In Modal */}
+      {authModalOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cloud-sync-modal-title"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+          <div
+            className="fixed inset-0 bg-black/75"
+            onClick={closeAuthModal}
+            aria-hidden="true"
+          />
+          <div className="da-sheet relative z-10 w-full max-w-md bg-[var(--bg)]">
+            <span className="da-tag da-tag-tl">SYNC · Optional Cloud Account</span>
+            <span className="da-tag da-tag-tr">Academy.lab</span>
+            <div className="da-sheet-in max-h-[90vh] overflow-y-auto">
+              <div className="mb-4 flex items-start justify-between gap-3 border-b border-[var(--rule)] pb-3">
+                <div>
+                  <h2
+                    id="cloud-sync-modal-title"
+                    className="font-display text-xl font-bold text-[var(--fg)]"
+                  >
+                    Optional cloud sync.
+                  </h2>
+                  <p className="mt-1 text-xs text-[var(--fg-3)]">
+                    Not required to study. Use only if you want cross-device Postgres sync.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeAuthModal}
+                  aria-label="Close cloud sync dialog"
+                  className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center border border-[var(--rule-2)] text-[var(--fg-2)] hover:border-[var(--fg)] hover:text-[var(--fg)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <AuthWelcomeForm
+                initialMode={authModalInitialMode}
+                initialDiscipline={activeDiscipline}
+                initialName={summary.user.fullName}
+                hasLocalGuestData={hasLocalGuestData}
+                cloudConfigured={cloudConfigured}
+                onSyncLocalProgress={syncGuestProgressToCloud}
+                onAuthenticated={closeAuthModal}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -449,22 +620,25 @@ function NavItem({
     <Link
       href={href}
       onClick={onNavigate}
-      className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition ${
+      aria-current={active ? "page" : undefined}
+      className={`flex items-center justify-between gap-2 border px-2.5 py-2 text-xs font-medium transition ${
         active
-          ? "bg-[#181715] text-[#f8f6f1]"
-          : "text-[#3a3630] hover:bg-[#e7e1d5] hover:text-[#181715]"
+          ? "border-[var(--rule-2)] border-l-2 border-l-[var(--warn)] bg-[var(--surface-2)] text-[var(--fg)]"
+          : "border-transparent text-[var(--fg-2)] hover:border-[var(--rule)] hover:bg-[var(--sel)] hover:text-[var(--fg)]"
       }`}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <span className="shrink-0">{icon}</span>
+        <span className={`shrink-0 ${active ? "text-[var(--warn)]" : "text-[var(--fg-3)]"}`}>
+          {icon}
+        </span>
         <span className="truncate">{label}</span>
       </span>
       {badge ? (
         <span
-          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+          className={`shrink-0 border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase ${
             active
-              ? "bg-white/15 text-[#f8f6f1]"
-              : "bg-white text-[#504c45] border border-[#ddd6c8]"
+              ? "border-[var(--warn)] text-[var(--warn)]"
+              : "border-[var(--rule-2)] bg-[var(--bg)] text-[var(--fg-3)]"
           }`}
         >
           {badge}
@@ -493,25 +667,26 @@ function LessonNavLink({
     <Link
       href={href}
       onClick={onNavigate}
-      className={`flex items-start gap-2 rounded-md px-2.5 py-1.5 text-xs transition ${
+      aria-current={active ? "page" : undefined}
+      className={`flex items-start gap-2 border px-2.5 py-1.5 text-xs transition ${
         active
-          ? "bg-white font-semibold text-[#b84a27] shadow-2xs ring-1 ring-[#e6c2b4]"
-          : "text-[#47433c] hover:bg-[#e7e1d5] hover:text-[#181715]"
+          ? "border-[var(--rule-2)] border-l-2 border-l-[var(--warn)] bg-[var(--surface-2)] font-medium text-[var(--fg)]"
+          : "border-transparent text-[var(--fg-2)] hover:border-[var(--rule)] hover:bg-[var(--sel)] hover:text-[var(--fg)]"
       }`}
     >
       <span className="mt-0.5 shrink-0">
         {completed ? (
-          <CheckCircle2 className="h-3.5 w-3.5 text-[#1e6b47]" aria-label="Completed" />
+          <CheckCircle2 className="h-3.5 w-3.5 text-[var(--ok)]" aria-label="Completed" />
         ) : (
           <span
-            className={`inline-block h-3.5 w-3.5 rounded-full border ${
-              active ? "border-[#b84a27]" : "border-[#b7afa0]"
+            className={`inline-block h-3.5 w-3.5 border ${
+              active ? "border-[var(--warn)]" : "border-[var(--rule-2)]"
             }`}
           />
         )}
       </span>
       <span className="min-w-0 flex-1 leading-snug">
-        <span className="mr-1.5 font-mono text-[10px] text-[#746e64]">{code}</span>
+        <span className="mr-1.5 font-mono text-[10px] text-[var(--fg-3)]">{code}</span>
         <span>{title}</span>
       </span>
     </Link>

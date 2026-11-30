@@ -1,6 +1,6 @@
--- Property AI Academy — Managed Cloud PostgreSQL Schema
+-- Academy.lab (Development Awareness. Lab) — Managed Cloud PostgreSQL Schema
 -- Aligned with strict per-user isolation, single-execution idempotency,
--- and persistent cloud storage across all 7 property development disciplines.
+-- and optional cloud sync across all 7 property development disciplines.
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,

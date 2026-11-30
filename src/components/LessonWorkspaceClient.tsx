@@ -2,86 +2,129 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { getAdjacentLessons } from "@/data/curriculum";
+import { generateClientUuid, type QuizFeedbackItem } from "@/lib/progress-core";
+import { useAcademyState } from "@/components/AcademyStateProvider";
+import { DrawingSheet } from "@/components/DrawingSheet";
 import { ServiceRetryBanner } from "@/components/GuardrailBanners";
-import type { DisciplineSlug, Lesson, QuizRecord } from "@/data/types";
+import type { Lesson, QuizRecord } from "@/data/types";
 
-interface QuizFeedbackItem {
-  id: string;
-  selectedOptionId: string;
-  correctOptionId: string;
-  isCorrect: boolean;
-  explanation: string;
+function buildQuizResultFromRecord(lesson: Lesson, record: QuizRecord) {
+  return {
+    score: record.score,
+    totalQuestions: record.totalQuestions,
+    passed: record.passed,
+    feedback: lesson.scenarioQuestions.map((q) => ({
+      id: q.id,
+      selectedOptionId: record.answers[q.id] ?? "",
+      correctOptionId: q.correctOptionId,
+      isCorrect: record.answers[q.id] === q.correctOptionId,
+      explanation: q.explanation,
+    })),
+  };
 }
 
-function makeRequestId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+export function LessonCompletionBadge({ slug }: { slug: string }) {
+  const { summary } = useAcademyState();
+  const completed = summary.completedLessonSlugs.includes(slug);
+  if (!completed) return null;
+
+  return (
+    <span className="inline-flex items-center gap-1 border border-[var(--ok)] bg-[var(--ok-tint)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--ok)]">
+      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+      <span>Completed</span>
+    </span>
+  );
 }
 
-export function LessonWorkspaceClient({
-  lesson,
-  activeDiscipline,
-  initialCompleted,
-  initialQuiz,
-  prevHref,
-  prevLabel,
-  nextHref,
-  nextLabel,
-}: {
-  lesson: Lesson;
-  activeDiscipline: DisciplineSlug;
-  initialCompleted: boolean;
-  initialQuiz: QuizRecord | null;
-  prevHref: string | null;
-  prevLabel: string | null;
-  nextHref: string | null;
-  nextLabel: string | null;
-}) {
-  const router = useRouter();
-  const [answers, setAnswers] = useState<Record<string, string>>(initialQuiz?.answers ?? {});
+export function LessonWorkspaceClient({ lesson }: { lesson: Lesson }) {
+  const { mode, summary, submitQuiz, markLessonComplete } = useAcademyState();
+
+  const existingQuiz = summary.quizzes[lesson.slug] ?? null;
+  const isAlreadyCompleted = summary.completedLessonSlugs.includes(lesson.slug);
+  const effectiveDiscipline = lesson.disciplineSlug ?? summary.user.primaryDiscipline;
+  const { prev, next } = getAdjacentLessons(lesson.slug, effectiveDiscipline);
+
+  const prevHref = prev ? `/learn/${prev.slug}` : "/";
+  const prevLabel = prev ? `Back: ${prev.code}` : "Workspace";
+  const nextHref =
+    lesson.slug === "p3-l1-cross-discipline-handover"
+      ? "/capstone"
+      : next
+        ? `/learn/${next.slug}`
+        : "/toolkit";
+  const nextLabel =
+    lesson.slug === "p3-l1-cross-discipline-handover"
+      ? "Next: Spot 3 Traps Capstone"
+      : next
+        ? `Next: ${next.code}`
+        : "Finish: Toolkit & CPD";
+
+  const [draftAnswers, setDraftAnswers] = useState<{
+    slug: string;
+    answers: Record<string, string>;
+  } | null>(null);
   const [quizSubmitting, setQuizSubmitting] = useState(false);
   const [quizValidationError, setQuizValidationError] = useState<string | null>(null);
   const [quizNetworkError, setQuizNetworkError] = useState<string | null>(null);
-  const [quizResult, setQuizResult] = useState<{
+  const [submittedQuiz, setSubmittedQuiz] = useState<{
+    slug: string;
     score: number;
     totalQuestions: number;
     passed: boolean;
     feedback: QuizFeedbackItem[];
-  } | null>(
-    initialQuiz
-      ? {
-          score: initialQuiz.score,
-          totalQuestions: initialQuiz.totalQuestions,
-          passed: initialQuiz.passed,
-          feedback: lesson.scenarioQuestions.map((q) => ({
-            id: q.id,
-            selectedOptionId: initialQuiz.answers[q.id] ?? "",
-            correctOptionId: q.correctOptionId,
-            isCorrect: initialQuiz.answers[q.id] === q.correctOptionId,
-            explanation: q.explanation,
-          })),
-        }
-      : null
-  );
+  } | null>(null);
 
-  const [completed, setCompleted] = useState(initialCompleted);
+  const [localCompletedSlug, setLocalCompletedSlug] = useState<string | null>(null);
   const [completing, setCompleting] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
 
-  const quizRequestIdRef = useRef<string>(makeRequestId());
-  const completeRequestIdRef = useRef<string>(makeRequestId());
+  const quizRequestIdRef = useRef<string>(generateClientUuid());
+  const completeRequestIdRef = useRef<string>(generateClientUuid());
+
+  const completed = isAlreadyCompleted || localCompletedSlug === lesson.slug;
+  const answers =
+    draftAnswers?.slug === lesson.slug
+      ? draftAnswers.answers
+      : (existingQuiz?.answers ?? {});
+  const quizResult =
+    submittedQuiz?.slug === lesson.slug
+      ? submittedQuiz
+      : existingQuiz
+        ? buildQuizResultFromRecord(lesson, existingQuiz)
+        : null;
 
   function handleSelectOption(questionId: string, optionId: string) {
-    setAnswers((prev) => ({ ...prev, [questionId]: optionId }));
+    setDraftAnswers({
+      slug: lesson.slug,
+      answers: { ...answers, [questionId]: optionId },
+    });
     setQuizValidationError(null);
-    quizRequestIdRef.current = makeRequestId();
+    quizRequestIdRef.current = generateClientUuid();
   }
 
-  async function submitQuiz() {
+  async function handleMarkComplete() {
+    if (completing) return;
+    setCompleting(true);
+    setCompleteError(null);
+    try {
+      const res = await markLessonComplete(
+        lesson.slug,
+        effectiveDiscipline,
+        completeRequestIdRef.current
+      );
+      if (!res.ok) {
+        setCompleteError(res.error);
+        return;
+      }
+      setLocalCompletedSlug(lesson.slug);
+    } finally {
+      setCompleting(false);
+    }
+  }
+
+  async function handleSubmitQuiz() {
     if (quizSubmitting) return;
     setQuizValidationError(null);
     setQuizNetworkError(null);
@@ -96,106 +139,65 @@ export function LessonWorkspaceClient({
 
     setQuizSubmitting(true);
     try {
-      const res = await fetch("/api/progress/quiz", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assessmentSlug: lesson.slug,
-          answers,
-          clientRequestId: quizRequestIdRef.current,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
+      const res = await submitQuiz(lesson.slug, answers, quizRequestIdRef.current);
       if (!res.ok) {
-        if (res.status >= 500 || data.retryable) {
-          setQuizNetworkError(
-            data.error ||
-              "Could not save your scenario check right now. Your selected answers are preserved—please retry."
-          );
+        if (res.retryable) {
+          setQuizNetworkError(res.error);
         } else {
-          setQuizValidationError(data.error || "Please check your selections and try again.");
+          setQuizValidationError(res.error);
         }
         return;
       }
 
-      setQuizResult({
-        score: data.score,
-        totalQuestions: data.totalQuestions,
-        passed: data.passed,
-        feedback: data.feedback,
+      setSubmittedQuiz({
+        slug: lesson.slug,
+        score: res.score,
+        totalQuestions: res.totalQuestions,
+        passed: res.passed,
+        feedback: res.feedback,
       });
 
-      // If learner passed the scenario check, also record lesson completion cleanly in cloud
-      if (data.passed && !completed) {
-        await markCompleteInternal();
-      } else {
-        router.refresh();
+      if (res.passed) {
+        if (mode === "authenticated" && !completed) {
+          await handleMarkComplete();
+        } else {
+          setLocalCompletedSlug(lesson.slug);
+        }
       }
-    } catch {
-      setQuizNetworkError(
-        "Unable to reach the cloud database. Your selected answers are still on screen—please retry."
-      );
     } finally {
       setQuizSubmitting(false);
     }
   }
 
-  async function markCompleteInternal() {
-    if (completing) return;
-    setCompleting(true);
-    setCompleteError(null);
-    try {
-      const res = await fetch("/api/progress/lesson", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lessonSlug: lesson.slug,
-          disciplineSlug: lesson.disciplineSlug ?? activeDiscipline,
-          clientRequestId: completeRequestIdRef.current,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setCompleteError(
-          data.error ||
-            "Could not mark this lesson complete right now. Please try again."
-        );
-        return;
-      }
-      setCompleted(true);
-      router.refresh();
-    } catch {
-      setCompleteError(
-        "Network interruption while saving completion. Please click Retry."
-      );
-    } finally {
-      setCompleting(false);
-    }
-  }
+  const storageLabel =
+    mode === "authenticated"
+      ? "Synced to your private cloud account"
+      : "Saved locally in this browser · optional Cloud Sync available";
 
   return (
     <div className="space-y-6">
       {/* Scenario Check */}
       {lesson.scenarioQuestions.length > 0 ? (
-        <section
-          aria-label="Scenario Check"
-          className="rounded-xl border border-[#e3ddd2] bg-white p-6 shadow-2xs"
+        <DrawingSheet
+          code="L-SC · Scenario Check"
+          rightTag={`${lesson.scenarioQuestions.length} Questions`}
+          ariaLabel="Scenario Check"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ddd2] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] pb-4">
             <div>
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#b84a27]">
-                Interactive Scenario Check · {lesson.scenarioQuestions.length} Questions
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+                Interactive scenario check · {lesson.scenarioQuestions.length} questions
               </p>
-              <h2 className="mt-0.5 font-display text-xl font-semibold text-[#181715]">
-                Apply What You Just Reviewed
+              <h2 className="mt-0.5 font-display text-xl font-bold text-[var(--fg)]">
+                Apply what you reviewed.
               </h2>
             </div>
             {quizResult ? (
               <span
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-mono text-xs font-semibold tabular-nums ${
+                className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-xs font-semibold tabular-nums ${
                   quizResult.passed
-                    ? "border border-[#bddbc9] bg-[#eef7f2] text-[#1e6b47]"
-                    : "border border-[#e6cba0] bg-[#fdf6e9] text-[#8c4f08]"
+                    ? "border-[var(--ok)] bg-[var(--ok-tint)] text-[var(--ok)]"
+                    : "border-[var(--warn)] bg-[var(--warn-tint)] text-[var(--warn)]"
                 }`}
               >
                 {quizResult.passed ? (
@@ -213,7 +215,7 @@ export function LessonWorkspaceClient({
             <div className="mt-4">
               <ServiceRetryBanner
                 message={quizNetworkError}
-                onRetry={() => void submitQuiz()}
+                onRetry={() => void handleSubmitQuiz()}
                 retrying={quizSubmitting}
               />
             </div>
@@ -222,7 +224,7 @@ export function LessonWorkspaceClient({
           {quizValidationError ? (
             <div
               role="alert"
-              className="mt-4 rounded-lg border border-[#e5b7b7] bg-[#fdf0f0] px-4 py-3 text-xs text-[#6d1818]"
+              className="mt-4 border border-[var(--danger)] border-l-2 bg-[var(--danger-tint)] px-4 py-3 text-xs text-[var(--fg)]"
             >
               {quizValidationError}
             </div>
@@ -236,22 +238,22 @@ export function LessonWorkspaceClient({
               return (
                 <fieldset
                   key={q.id}
-                  className="rounded-lg border border-[#eae4d8] bg-[#faf8f4] p-4"
+                  className="border border-[var(--rule)] bg-[var(--bg)] p-4"
                 >
                   <legend className="sr-only">Scenario Question {index + 1}</legend>
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-medium leading-relaxed text-[#181715]">
-                      <span className="mr-1.5 font-mono text-xs font-semibold text-[#b84a27]">
+                    <p className="text-sm font-medium leading-relaxed text-[var(--fg)]">
+                      <span className="mr-1.5 font-mono text-xs font-semibold text-[var(--warn)]">
                         Q{index + 1}.
                       </span>
                       {q.prompt}
                     </p>
                     {fb ? (
                       <span
-                        className={`shrink-0 rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                        className={`shrink-0 border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                           fb.isCorrect
-                            ? "bg-[#eef7f2] text-[#1e6b47]"
-                            : "bg-[#fdf0f0] text-[#9f2525]"
+                            ? "border-[var(--ok)] bg-[var(--ok-tint)] text-[var(--ok)]"
+                            : "border-[var(--danger)] bg-[var(--danger-tint)] text-[var(--danger)]"
                         }`}
                       >
                         {fb.isCorrect ? "Correct" : "Incorrect"}
@@ -265,10 +267,10 @@ export function LessonWorkspaceClient({
                       return (
                         <label
                           key={opt.id}
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-xs leading-relaxed transition ${
+                          className={`flex cursor-pointer items-start gap-2.5 border px-3 py-2.5 text-xs leading-relaxed transition ${
                             isSelected
-                              ? "border-[#b84a27] bg-white font-medium text-[#181715]"
-                              : "border-[#e3ddd2] bg-white/70 text-[#47433c] hover:border-[#cfc7b8] hover:bg-white"
+                              ? "border-[var(--warn)] bg-[var(--warn-tint)] font-medium text-[var(--fg)]"
+                              : "border-[var(--rule)] bg-[var(--bg-2)] text-[var(--fg-2)] hover:border-[var(--rule-2)] hover:text-[var(--fg)]"
                           }`}
                         >
                           <input
@@ -277,7 +279,7 @@ export function LessonWorkspaceClient({
                             value={opt.id}
                             checked={isSelected}
                             onChange={() => handleSelectOption(q.id, opt.id)}
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#b84a27]"
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--warn)]"
                           />
                           <span>{opt.label}</span>
                         </label>
@@ -286,8 +288,8 @@ export function LessonWorkspaceClient({
                   </div>
 
                   {fb ? (
-                    <div className="mt-3 rounded-md border border-[#ddd6c8] bg-white px-3 py-2.5 text-xs leading-relaxed text-[#47433c]">
-                      <strong className="font-semibold text-[#181715]">Explanation: </strong>
+                    <div className="mt-3 border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2.5 text-xs leading-relaxed text-[var(--fg-2)]">
+                      <strong className="font-semibold text-[var(--fg)]">Explanation: </strong>
                       {fb.explanation}
                     </div>
                   ) : null}
@@ -296,38 +298,38 @@ export function LessonWorkspaceClient({
             })}
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-[#666056]">
-              Pass mark: {lesson.scenarioQuestions.length >= 3 ? "2 of 3" : "2 of 2"} correct.
-              Saved directly to your cloud account.
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--rule)] pt-4">
+            <p className="font-mono text-[11px] text-[var(--fg-3)]">
+              Pass mark: {lesson.scenarioQuestions.length >= 3 ? "2 of 3" : "2 of 2"} correct ·{" "}
+              {storageLabel}.
             </p>
             <button
               type="button"
               id="submit-quiz-btn"
-              onClick={() => void submitQuiz()}
+              onClick={() => void handleSubmitQuiz()}
               disabled={quizSubmitting}
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-[#b84a27] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#97391b] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex cursor-pointer items-center justify-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {quizSubmitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Saving Check...</span>
+                  <span>Saving check...</span>
                 </>
               ) : (
-                <span>{quizResult ? "Re-Submit Scenario Check" : "Submit Quiz"}</span>
+                <span>{quizResult ? "Re-submit scenario check" : "Submit quiz"}</span>
               )}
             </button>
           </div>
-        </section>
+        </DrawingSheet>
       ) : null}
 
       {/* Completion & Step Navigation Footer */}
-      <div className="rounded-xl border border-[#e3ddd2] bg-white p-5 shadow-2xs">
+      <div className="border border-[var(--rule)] bg-[var(--bg-2)] p-5">
         {completeError ? (
           <div className="mb-4">
             <ServiceRetryBanner
               message={completeError}
-              onRetry={() => void markCompleteInternal()}
+              onRetry={() => void handleMarkComplete()}
               retrying={completing}
             />
           </div>
@@ -338,18 +340,22 @@ export function LessonWorkspaceClient({
             {completed ? (
               <span
                 id="lesson-completed-badge"
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#bddbc9] bg-[#eef7f2] px-3 py-2 text-xs font-semibold text-[#1e6b47]"
+                className="inline-flex items-center gap-1.5 border border-[var(--ok)] bg-[var(--ok-tint)] px-3 py-2 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--ok)]"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                <span>Lesson Completed &amp; Synced</span>
+                <span>
+                  {mode === "authenticated"
+                    ? "Lesson completed & synced"
+                    : "Lesson completed · saved locally"}
+                </span>
               </span>
             ) : (
               <button
                 type="button"
                 id="mark-lesson-complete-btn"
-                onClick={() => void markCompleteInternal()}
+                onClick={() => void handleMarkComplete()}
                 disabled={completing}
-                className="inline-flex items-center gap-2 rounded-md border border-[#181715] bg-[#181715] px-4 py-2 text-xs font-semibold text-[#f8f6f1] transition hover:bg-[#b84a27] hover:border-[#b84a27] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex cursor-pointer items-center gap-2 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--bg)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {completing ? (
                   <>
@@ -359,7 +365,7 @@ export function LessonWorkspaceClient({
                 ) : (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>Mark Lesson Complete</span>
+                    <span>Mark lesson complete</span>
                   </>
                 )}
               </button>
@@ -367,24 +373,20 @@ export function LessonWorkspaceClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {prevHref && prevLabel ? (
-              <Link
-                href={prevHref}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#cfc7b8] bg-[#f8f6f1] px-3.5 py-2 text-xs font-semibold text-[#181715] transition hover:border-[#181715]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="max-w-44 truncate">{prevLabel}</span>
-              </Link>
-            ) : null}
-            {nextHref && nextLabel ? (
-              <Link
-                href={nextHref}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#181715] px-4 py-2 text-xs font-semibold text-[#f8f6f1] transition hover:bg-[#b84a27]"
-              >
-                <span className="max-w-52 truncate">{nextLabel}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            ) : null}
+            <Link
+              href={prevHref}
+              className="inline-flex items-center gap-1.5 border border-[var(--rule-2)] bg-[var(--bg)] px-3.5 py-2 font-mono text-xs font-medium uppercase tracking-[0.04em] text-[var(--fg)] transition hover:border-[var(--fg)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="max-w-44 truncate">{prevLabel}</span>
+            </Link>
+            <Link
+              href={nextHref}
+              className="inline-flex items-center gap-1.5 border border-[var(--fg)] bg-[var(--fg)] px-4 py-2 font-mono text-xs font-semibold uppercase tracking-[0.04em] text-[var(--bg)] transition hover:opacity-90"
+            >
+              <span className="max-w-52 truncate">{nextLabel}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
         </div>
       </div>

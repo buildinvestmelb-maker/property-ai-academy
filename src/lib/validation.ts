@@ -144,6 +144,17 @@ export const issueCertificateSchema = z.object({
   clientRequestId: clientRequestIdSchema,
 });
 
+export const syncPayloadSchema = z.object({
+  primaryDiscipline: disciplineEnum.optional(),
+  syncDiscipline: z.boolean().optional(),
+  diagnostic: diagnosticSubmitSchema.nullable().optional(),
+  completedLessons: z.array(lessonCompleteSchema).max(60).optional(),
+  quizzes: z.array(quizSubmitSchema).max(60).optional(),
+  capstones: z.array(capstoneSubmitSchema).max(14).optional(),
+  reliabilityLogs: z.array(reliabilityLogSchema).max(100).optional(),
+  certificates: z.array(issueCertificateSchema).max(20).optional(),
+});
+
 export function formatZodErrors(error: z.ZodError): {
   message: string;
   fieldErrors: Record<string, string>;
