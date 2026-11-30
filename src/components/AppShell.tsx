@@ -23,6 +23,7 @@ import { PART_3_HANDOVER_LESSON, PART_4_LESSONS } from "@/data/part3-and-part4";
 import { AcademyServerBridge, useAcademyState } from "@/components/AcademyStateProvider";
 import { AuthWelcomeForm } from "@/components/AuthWelcomeForm";
 import { BrandMark } from "@/components/BrandMark";
+import { OsBridgeSync } from "@/components/OsBridgeSync";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { OptionalPageState } from "@/lib/page-auth";
 import type { DisciplineSlug } from "@/data/types";
@@ -411,7 +412,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)] lg:flex">
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--fg)]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:border focus:border-[var(--fg)] focus:bg-[var(--fg)] focus:px-3 focus:py-2 focus:font-mono focus:text-xs focus:text-[var(--bg)]"
@@ -419,10 +420,13 @@ function AppShellInner({ children }: { children: ReactNode }) {
         Skip to content
       </a>
 
-      {/* Desktop Persistent Sidebar */}
-      <aside className="no-print hidden w-76 shrink-0 border-r border-[var(--rule)] lg:sticky lg:top-0 lg:block lg:h-screen">
-        {sidebarContent}
-      </aside>
+      <OsBridgeSync />
+
+      <div className="flex flex-1 flex-col lg:flex-row">
+        {/* Desktop Persistent Sidebar */}
+        <aside className="no-print hidden w-76 shrink-0 border-r border-[var(--rule)] lg:sticky lg:top-0 lg:block lg:h-screen">
+          {sidebarContent}
+        </aside>
 
       {/* Mobile Top Bar */}
       <div className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[var(--rule)] bg-[var(--panel)] px-3 py-2.5 backdrop-blur-md lg:hidden">
@@ -543,6 +547,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
           ) : null}
           {children}
         </main>
+      </div>
       </div>
 
       {/* Optional Cloud Sync / Sign-In Modal */}
