@@ -95,11 +95,13 @@ export async function createSessionForUser(userId: string): Promise<void> {
     [userId]
   );
 
+  const isProd = process.env.NODE_ENV === "production";
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, signToken(rawToken), {
     httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
+    ...(isProd ? { partitioned: true } : {}),
     path: "/",
     expires: expiresAt,
   });
@@ -120,10 +122,12 @@ export async function clearCurrentSession(): Promise<void> {
     }
   }
 
+  const isProd = process.env.NODE_ENV === "production";
   cookieStore.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
+    ...(isProd ? { partitioned: true } : {}),
     path: "/",
     maxAge: 0,
   });

@@ -1,11 +1,20 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Cloud, Loader2 } from "lucide-react";
 import { DISCIPLINES } from "@/data/disciplines";
 import { ServiceRetryBanner } from "@/components/GuardrailBanners";
+import { isEmbeddedInOs, requestHostAuth } from "@/lib/os-bridge";
 import type { DisciplineSlug } from "@/data/types";
+
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
+function getServerFalse(): boolean {
+  return false;
+}
 
 export function AuthWelcomeForm({
   initialMode = "register",
@@ -25,6 +34,7 @@ export function AuthWelcomeForm({
   onAuthenticated?: () => void;
 }) {
   const router = useRouter();
+  const isEmbedded = useSyncExternalStore(subscribeNoop, isEmbeddedInOs, getServerFalse);
   const [mode, setMode] = useState<"register" | "login">(initialMode);
   const [fullName, setFullName] = useState(
     initialName && initialName !== "Learner" ? initialName : ""
@@ -35,6 +45,7 @@ export function AuthWelcomeForm({
 
   const [submitting, setSubmitting] = useState(false);
   const [syncPendingRetry, setSyncPendingRetry] = useState(false);
+  const [hostAuthRequested, setHostAuthRequested] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [retryable, setRetryable] = useState(false);
@@ -191,6 +202,35 @@ export function AuthWelcomeForm({
             every lab, sample pack, reliability log, and printable CPD certificate locally in this
             browser without signing in.
           </p>
+        </div>
+      ) : null}
+
+      {isEmbedded && cloudConfigured ? (
+        <div className="border border-[var(--rule-2)] bg-[var(--surface-2)] p-3.5">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--warn)]">
+            Lab Computer unified sign-in
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--fg-2)]">
+            Use your Development Awareness Lab Account to sync progress across Academy.lab and
+            companion .lab tools without creating a separate password.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              requestHostAuth("cloud_sync");
+              setHostAuthRequested(true);
+            }}
+            className="mt-2.5 inline-flex w-full cursor-pointer items-center justify-center gap-2 border border-[var(--warn)] bg-[var(--warn-tint)] px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--warn)] transition hover:bg-[var(--bg)]"
+          >
+            <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Continue with Lab Account</span>
+          </button>
+          {hostAuthRequested ? (
+            <p role="status" className="mt-2 font-mono text-[10px] text-[var(--fg-3)]">
+              Sign-in request sent to Lab Computer. Your workspace will sync automatically once
+              verified.
+            </p>
+          ) : null}
         </div>
       ) : null}
 

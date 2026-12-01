@@ -77,6 +77,18 @@ export const loginSchema = z.object({
     .refine((v) => v.length <= 128, { message: "Password is too long." }),
 });
 
+export const authExchangeSchema = z.object({
+  handoffCode: z
+    .string()
+    .transform((v) => v.trim())
+    .refine((v) => v.length >= 32 && v.length <= 128, {
+      message: "Invalid or incomplete handoff code.",
+    })
+    .refine((v) => !/\s/.test(v), {
+      message: "Invalid or incomplete handoff code.",
+    }),
+});
+
 export const profileUpdateSchema = z.object({
   primaryDiscipline: disciplineEnum.optional(),
   fullName: trimmedMeaningfulString("Full name", 2, 100).optional(),
