@@ -174,6 +174,18 @@ function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized:
   return false;
 }
 
+function databaseTransport(connectionString: string) {
+  const ca = process.env.DATABASE_CA_CERT;
+  if (!ca) return { connectionString, ssl: shouldUseSsl(connectionString) };
+
+  const url = new URL(connectionString);
+  // URI TLS parameters otherwise override the CA passed to the pg Pool.
+  for (const key of ["ssl", "sslmode", "sslrootcert", "sslcert", "sslkey"]) {
+    url.searchParams.delete(key);
+  }
+  return { connectionString: url.toString(), ssl: { ca, rejectUnauthorized: true } };
+}
+
 function getPool(): Pool {
   const connectionString = resolveConnectionString();
   if (!connectionString) {
@@ -184,8 +196,7 @@ function getPool(): Pool {
 
   if (!globalThis.__propertyAiAcademyPool) {
     globalThis.__propertyAiAcademyPool = new Pool({
-      connectionString,
-      ssl: shouldUseSsl(connectionString),
+      ...databaseTransport(connectionString),
       max: 8,
       idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 8_000,
