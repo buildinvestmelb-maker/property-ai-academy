@@ -234,3 +234,17 @@ export async function dbQuery<T extends QueryResultRow = QueryResultRow>(
     throw new DatabaseUnavailableError();
   }
 }
+
+/**
+ * Runs a parameterized query after verifying Academy's own Postgres connection and schema.
+ * Unlike dbQuery, Postgres SQL error codes (such as 42P01 undefined_table on shared ecosystem tables)
+ * are preserved so callers can selectively fall back (for example, to Supabase PostgREST).
+ */
+export async function dbQueryRaw<T extends QueryResultRow = QueryResultRow>(
+  text: string,
+  params: unknown[] = []
+): Promise<QueryResult<T>> {
+  await ensureSchema();
+  const pool = getPool();
+  return pool.query<T>(text, params);
+}

@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { getLessonBySlug } from "@/data/curriculum";
+import { emitActivity } from "@/lib/activity";
 import {
   buildLearnerProgressSummary,
   computeCertificateMetadata,
@@ -479,6 +480,7 @@ export function AcademyServerBridge({
           primaryDiscipline: slug,
           disciplineChosen: true,
         }));
+        emitActivity("track_selected", slug, { discipline: slug });
         return { ok: true };
       }
 
@@ -505,6 +507,7 @@ export function AcademyServerBridge({
           certificates: authSummary.certificates,
         });
         setOptimistic({ base: initialState, summary: nextSummary, logs: authLogs });
+        emitActivity("track_selected", slug, { discipline: slug });
         router.refresh();
         return { ok: true };
       } catch {
@@ -612,6 +615,11 @@ export function AcademyServerBridge({
           processedRequestIds: [...prev.processedRequestIds.slice(-199), clientRequestId],
         }));
 
+        emitActivity("diagnostic_completed", graded.recommendedPathway, {
+          level: graded.recommendedPathway === "level_2" ? 2 : 1,
+          score: graded.score,
+        });
+
         return {
           ok: true as const,
           score: graded.score,
@@ -640,12 +648,19 @@ export function AcademyServerBridge({
             fieldErrors: data.fieldErrors,
           };
         }
+        const recommendedPathway = data.recommendedPathway as "level_1" | "level_2";
+        if (!data.deduplicated) {
+          emitActivity("diagnostic_completed", recommendedPathway, {
+            level: recommendedPathway === "level_2" ? 2 : 1,
+            score: Number(data.score),
+          });
+        }
         router.refresh();
         return {
           ok: true as const,
           score: data.score as number,
           totalQuestions: data.totalQuestions as number,
-          recommendedPathway: data.recommendedPathway as "level_1" | "level_2",
+          recommendedPathway,
           feedback: data.feedback as DiagnosticFeedbackItem[],
           nextUrl: data.nextUrl as string,
           deduplicated: Boolean(data.deduplicated),
@@ -687,6 +702,10 @@ export function AcademyServerBridge({
           },
           processedRequestIds: [...prev.processedRequestIds.slice(-199), clientRequestId],
         }));
+        emitActivity("lesson_completed", lesson.code, {
+          part: lesson.part,
+          discipline: lesson.disciplineSlug ?? disciplineSlug,
+        });
         return { ok: true as const, deduplicated: false };
       }
 
@@ -707,6 +726,12 @@ export function AcademyServerBridge({
             error: data.error || "Could not mark this lesson complete right now. Please retry.",
             retryable: res.status >= 500 || Boolean(data.retryable),
           };
+        }
+        if (!data.deduplicated) {
+          emitActivity("lesson_completed", lesson.code, {
+            part: lesson.part,
+            discipline: lesson.disciplineSlug ?? disciplineSlug,
+          });
         }
         router.refresh();
         return { ok: true as const, deduplicated: Boolean(data.deduplicated) };
@@ -741,6 +766,8 @@ export function AcademyServerBridge({
         };
       }
 
+      const lesson = getLessonBySlug(assessmentSlug);
+
       if (!isAuth) {
         const current = getClientGuestSnapshot();
         const existing = current.quizzes[assessmentSlug];
@@ -755,7 +782,7 @@ export function AcademyServerBridge({
           };
         }
 
-        const lesson = getLessonBySlug(assessmentSlug);
+        const wasCompletedBefore = Boolean(current.completedLessons[assessmentSlug]);
         const nowIso = new Date().toISOString();
         mutateGuestStore((prev) => {
           const nextCompleted = { ...prev.completedLessons };
@@ -786,6 +813,18 @@ export function AcademyServerBridge({
           };
         });
 
+        emitActivity("quiz_submitted", lesson?.code ?? assessmentSlug, {
+          passed: graded.passed,
+          score: graded.score,
+          total: graded.totalQuestions,
+        });
+        if (graded.passed && !wasCompletedBefore && lesson) {
+          emitActivity("lesson_completed", lesson.code, {
+            part: lesson.part,
+            discipline: lesson.disciplineSlug ?? current.primaryDiscipline,
+          });
+        }
+
         return {
           ok: true as const,
           score: graded.score,
@@ -812,6 +851,13 @@ export function AcademyServerBridge({
             retryable: res.status >= 500 || Boolean(data.retryable),
             fieldErrors: data.fieldErrors,
           };
+        }
+        if (!data.deduplicated) {
+          emitActivity("quiz_submitted", lesson?.code ?? assessmentSlug, {
+            passed: Boolean(data.passed),
+            score: Number(data.score),
+            total: Number(data.totalQuestions),
+          });
         }
         router.refresh();
         return {
@@ -895,6 +941,12 @@ export function AcademyServerBridge({
           processedRequestIds: [...prev.processedRequestIds.slice(-199), clientRequestId],
         }));
 
+        emitActivity("capstone_submitted", disciplineSlug, {
+          discipline: disciplineSlug,
+          passed: graded.passed,
+          correct: graded.correctCount,
+        });
+
         return {
           ok: true as const,
           correctCount: graded.correctCount,
@@ -923,6 +975,13 @@ export function AcademyServerBridge({
             retryable: res.status >= 500 || Boolean(data.retryable),
             fieldErrors: data.fieldErrors,
           };
+        }
+        if (!data.deduplicated) {
+          emitActivity("capstone_submitted", disciplineSlug, {
+            discipline: disciplineSlug,
+            passed: Boolean(data.passed),
+            correct: Number(data.correctCount),
+          });
         }
         router.refresh();
         return {
@@ -984,6 +1043,11 @@ export function AcademyServerBridge({
           processedRequestIds: [...prev.processedRequestIds.slice(-199), parsed.data.clientRequestId],
         }));
 
+        emitActivity("reliability_log_saved", parsed.data.disciplineSlug, {
+          discipline: parsed.data.disciplineSlug,
+          confidence: parsed.data.confidenceRating,
+        });
+
         return { ok: true as const, log: created, deduplicated: false };
       }
 
@@ -1007,6 +1071,12 @@ export function AcademyServerBridge({
             ? authLogs
             : [data.log as ReliabilityLogRecord, ...authLogs];
           setOptimistic({ base: initialState, summary: authSummary, logs: nextLogs });
+        }
+        if (!data.deduplicated) {
+          emitActivity("reliability_log_saved", parsed.data.disciplineSlug, {
+            discipline: parsed.data.disciplineSlug,
+            confidence: parsed.data.confidenceRating,
+          });
         }
         router.refresh();
         return {
@@ -1129,6 +1199,10 @@ export function AcademyServerBridge({
           processedRequestIds: [...prev.processedRequestIds.slice(-199), clientRequestId],
         }));
 
+        emitActivity("certificate_issued", disciplineSlug, {
+          discipline: disciplineSlug,
+        });
+
         return { ok: true as const, certificate: cert, deduplicated: false };
       }
 
@@ -1146,6 +1220,11 @@ export function AcademyServerBridge({
             retryable: res.status >= 500 || Boolean(data.retryable),
             missingRequirements: data.missingRequirements,
           };
+        }
+        if (!data.deduplicated) {
+          emitActivity("certificate_issued", disciplineSlug, {
+            discipline: disciplineSlug,
+          });
         }
         router.refresh();
         return {
