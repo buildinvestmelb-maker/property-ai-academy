@@ -196,6 +196,7 @@ function getPool(): Pool {
 }
 
 export async function ensureSchema(): Promise<void> {
+  if (process.env.DATABASE_SCHEMA_MANAGED === "true") return;
   const pool = getPool();
   if (!globalThis.__propertyAiAcademySchemaReady) {
     globalThis.__propertyAiAcademySchemaReady = pool
