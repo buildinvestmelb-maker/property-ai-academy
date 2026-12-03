@@ -1,3 +1,21 @@
+import {
+  APP_FOCUS_THROTTLE_MS,
+  createWindowRateLimiter,
+  isAllowedHostOrigin,
+  logBridgeDrop,
+  resolveInitialHostOrigin,
+  validateInboundHostMessage,
+} from "./bridge-guard";
+
+export {
+  APP_FOCUS_THROTTLE_MS,
+  createWindowRateLimiter,
+  isAllowedHostOrigin,
+  logBridgeDrop,
+  resolveInitialHostOrigin,
+  validateInboundHostMessage,
+};
+
 export const APP_ID = "property-ai-academy" as const;
 export const APP_VERSION = "1.0.0" as const;
 export const THEME_STORAGE_KEY = "da-f-theme";
@@ -90,10 +108,17 @@ export const COMPANION_APPS: ReadonlyArray<{ id: CompanionAppId; label: string }
 ];
 
 // Client-only module caches so synced context & single-use handoff dedup survive App Router transitions
-let cachedHostOrigin = "*";
+let cachedHostOrigin: string | null = null;
 let cachedSyncedProject: SyncedOsProject | null = null;
 const inFlightHandoffs = new Map<string, Promise<ExchangeHandoffResult>>();
 const processedHandoffs = new Set<string>();
+
+export function __resetOsBridgeForTests(): void {
+  cachedHostOrigin = null;
+  cachedSyncedProject = null;
+  inFlightHandoffs.clear();
+  processedHandoffs.clear();
+}
 
 export function isEmbeddedInOs(): boolean {
   if (typeof window === "undefined") return false;
@@ -104,14 +129,24 @@ export function isEmbeddedInOs(): boolean {
   }
 }
 
-export function getCachedHostOrigin(): string {
-  return cachedHostOrigin;
+export function getCachedHostOrigin(): string | null {
+  if (cachedHostOrigin && isAllowedHostOrigin(cachedHostOrigin)) {
+    return cachedHostOrigin;
+  }
+  const initial = resolveInitialHostOrigin();
+  if (initial) {
+    cachedHostOrigin = initial;
+    return initial;
+  }
+  return null;
 }
 
-export function setCachedHostOrigin(origin: string): void {
-  if (origin && origin !== "null") {
+export function setCachedHostOrigin(origin: string): boolean {
+  if (isAllowedHostOrigin(origin)) {
     cachedHostOrigin = origin;
+    return true;
   }
+  return false;
 }
 
 export function getCachedSyncedProject(): SyncedOsProject | null {
@@ -126,16 +161,15 @@ export function postToHost(message: ChildToHostMessage): boolean {
   if (typeof window === "undefined" || !window.parent || window.parent === window) {
     return false;
   }
+  const targetOrigin = getCachedHostOrigin();
+  if (!targetOrigin || !isAllowedHostOrigin(targetOrigin)) {
+    return false;
+  }
   try {
-    window.parent.postMessage(message, cachedHostOrigin || "*");
+    window.parent.postMessage(message, targetOrigin);
     return true;
   } catch {
-    try {
-      window.parent.postMessage(message, "*");
-      return true;
-    } catch {
-      return false;
-    }
+    return false;
   }
 }
 

@@ -5,13 +5,17 @@ import { useRouter } from "next/navigation";
 import { useAcademyState } from "@/components/AcademyStateProvider";
 import { emitActivity } from "@/lib/activity";
 import {
+  APP_FOCUS_THROTTLE_MS,
   APP_ID,
   COMPANION_APPS,
   applyHostTheme,
+  createWindowRateLimiter,
   exchangeOsAuthHandoff,
+  getCachedHostOrigin,
   getCachedSyncedProject,
   isEmbeddedInOs,
   isHostToChildMessage,
+  logBridgeDrop,
   notifyAppFocus,
   notifyAppReady,
   openCompanionApp,
@@ -21,6 +25,7 @@ import {
   requestHostAuth,
   setCachedHostOrigin,
   setCachedSyncedProject,
+  validateInboundHostMessage,
   type CompanionAppId,
   type SyncedOsProject,
 } from "@/lib/os-bridge";
@@ -75,6 +80,9 @@ export function OsBridgeSync() {
     }
 
     let cancelled = false;
+    let readySent = false;
+    let lastFocusSentAt = 0;
+    const rateLimiter = createWindowRateLimiter();
 
     const handleAuthHandoff = async (rawCode: unknown) => {
       const code = parseHandoffCode(rawCode);
@@ -106,21 +114,32 @@ export function OsBridgeSync() {
     };
 
     const onPointerDown = () => {
+      const now = Date.now();
+      if (now - lastFocusSentAt < APP_FOCUS_THROTTLE_MS) return;
+      lastFocusSentAt = now;
       notifyAppFocus();
     };
 
     const onMessage = (event: MessageEvent) => {
-      if (event.source && event.source !== window.parent && event.source !== window) {
+      const verdict = validateInboundHostMessage({ event, rateLimiter });
+      if (!verdict.ok) {
+        if (!verdict.silent) {
+          logBridgeDrop(verdict.reason, verdict.detail);
+        }
         return;
       }
-      if (!isHostToChildMessage(event.data)) return;
-
-      if (event.origin && event.origin !== "null") {
-        setCachedHostOrigin(event.origin);
+      if (!isHostToChildMessage(verdict.data)) {
+        logBridgeDrop("invalid_message_type", { origin: verdict.origin });
+        return;
       }
 
-      const msg = event.data;
+      setCachedHostOrigin(verdict.origin);
+
+      const msg = verdict.data;
       if (msg.type === "OS_INIT") {
+        if (!readySent) {
+          readySent = notifyAppReady();
+        }
         const nextTheme = parseTheme(msg.theme);
         if (nextTheme) {
           applyHostTheme(nextTheme);
@@ -152,7 +171,9 @@ export function OsBridgeSync() {
 
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener("message", onMessage);
-    notifyAppReady();
+    if (getCachedHostOrigin()) {
+      readySent = notifyAppReady();
+    }
 
     if (!appLoadedEmitted) {
       appLoadedEmitted = true;
