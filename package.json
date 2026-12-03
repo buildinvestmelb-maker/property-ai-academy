@@ -4,13 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "verify:contract": "node vendor/lab-contract/scripts/verify-manifest.mjs --check",
+    "build": "npm run verify:contract && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/os-bridge.test.mjs"
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@development-awareness/lab-contract": "file:./vendor/lab-contract",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
     "pg": "^8.23.1",

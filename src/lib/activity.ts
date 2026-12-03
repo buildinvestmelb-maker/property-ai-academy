@@ -150,21 +150,28 @@ export function emitActivity(
     const sessionId = getAnonymousSessionId();
     if (!sessionId) return;
 
+    const cleanTarget = sanitizeToken(target, 80);
+    const cleanMeta = sanitizeMeta(meta);
+
+    if (isEmbeddedInOs()) {
+      relayHostActivity({
+        event,
+        ...(cleanTarget ? { target: cleanTarget } : {}),
+        ...(Object.keys(cleanMeta).length > 0 ? { meta: cleanMeta } : {}),
+      });
+      return;
+    }
+
     const payload: AppActivityPayload = {
       sessionId,
       source: ACTIVITY_SOURCE,
       event,
       path: sanitizeToken(window.location.pathname, 120),
-      target: sanitizeToken(target, 80),
+      target: cleanTarget,
       theme: detectTheme(),
       viewport: detectViewport(),
-      meta: sanitizeMeta(meta),
+      meta: cleanMeta,
     };
-
-    if (isEmbeddedInOs()) {
-      relayHostActivity(payload);
-      return;
-    }
 
     const serialized = JSON.stringify(payload);
     if (serialized.length > MAX_PAYLOAD_BYTES) {
